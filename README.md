@@ -8,7 +8,7 @@ checks each route against the CoinGecko price before you sign.
 Built for the *Long Tail: Trading & Financial Markets with CoinGecko Data* track (Superteam Earn × CoinGecko).
 The whole project was built from 1 December 2026 onwards.
 
-> Live app (live CoinGecko data): https://riskpilot-roan.vercel.app · Blink: `https://riskpilot-roan.vercel.app/api/actions/dca?budget=100&reserve=800` · Demo video (3 min): `<link>`
+> Live app (live CoinGecko data): https://riskpilot-roan.vercel.app · Blink: `https://riskpilot-roan.vercel.app/api/actions/dca?budget=100&reserve=800` · Telegram bot: [@Coingcko_Risk_Pilotbot](https://t.me/Coingcko_Risk_Pilotbot) · Demo video (3 min): `<link>`
 
 ## The problem
 
@@ -100,7 +100,7 @@ Data is attributed to CoinGecko on every panel that shows it.
 
 ### Telegram bot
 
-The agent also runs from Telegram, so a user does not have to open the app every week. The bot holds no key and
+The agent also runs from Telegram ([@Coingcko_Risk_Pilotbot](https://t.me/Coingcko_Risk_Pilotbot)), so a user does not have to open the app every week. The bot holds no key and
 no funds: each message carries the Blink, and the user signs in their own wallet.
 
 - **Weekly cycle**, on the day the user picks: the amount, each asset's risk score and applied multiplier, what
