@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3ddc97"/><stop offset="1" stop-color="#5b8cff"/></linearGradient>
+    <linearGradient id="r" x1="0" x2="1"><stop offset="0" stop-color="#3ddc97"/><stop offset=".5" stop-color="#9fb0c8"/><stop offset="1" stop-color="#ff5c6c"/></linearGradient>
+  </defs>
+  <rect width="800" height="800" fill="#0a0e17"/>
+  <rect x="80" y="80" width="120" height="120" rx="28" fill="url(#g)"/>
+  <text x="230" y="170" font-family="Inter,Helvetica,Arial,sans-serif" font-size="78" font-weight="800" fill="#e6edf7">RiskPilot</text>
+  <text x="80" y="330" font-family="Inter,Helvetica,Arial,sans-serif" font-size="46" fill="#8a97ad">Risk-aware DCA on Solana</text>
+  <rect x="80" y="430" width="640" height="26" rx="13" fill="url(#r)"/>
+  <rect x="190" y="410" width="12" height="66" rx="6" fill="#ffffff"/>
+  <text x="80" y="560" font-family="Inter,Helvetica,Arial,sans-serif" font-size="40" fill="#3ddc97">Buy more when washed out</text>
+  <text x="80" y="620" font-family="Inter,Helvetica,Arial,sans-serif" font-size="40" fill="#ff5c6c">Less when overheated</text>
+  <text x="80" y="720" font-family="Inter,Helvetica,Arial,sans-serif" font-size="30" fill="#6b7890">Market data by CoinGecko · routes by Jupiter</text>
+</svg>

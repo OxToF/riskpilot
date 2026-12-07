@@ -1,0 +1,24 @@
+{
+  "name": "riskpilot",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3210",
+    "build": "next build",
+    "start": "next start -p 3210",
+    "test": "node --experimental-strip-types --test lib/*.test.ts",
+    "snapshot": "node --experimental-strip-types scripts/snapshot.ts"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.98.0",
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5.7"
+  }
+}
