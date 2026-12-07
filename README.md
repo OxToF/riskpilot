@@ -8,7 +8,7 @@ checks each route against the CoinGecko price before you sign.
 Built for the *Long Tail: Trading & Financial Markets with CoinGecko Data* track (Superteam Earn × CoinGecko).
 The whole project was built from 1 December 2026 onwards.
 
-> Live app: https://riskpilot-roan.vercel.app · Blink: `https://riskpilot-roan.vercel.app/api/actions/dca?budget=100&reserve=800` · Demo video (3 min): `<link>`
+> Live app (live CoinGecko data): https://riskpilot-roan.vercel.app · Blink: `https://riskpilot-roan.vercel.app/api/actions/dca?budget=100&reserve=800` · Demo video (3 min): `<link>`
 
 ## The problem
 
@@ -69,6 +69,7 @@ Spend multiplier = `maxM` at score 0 → `1x` at 50 → `minM` at 100, and 0 abo
 
 On the one-year snapshot in this repo (BTC, ETH and SOL, price factors only), days scored under 25 were followed by
 an average +24.5 % over 90 days (78 % of them up). Days scored 45 to 75 were followed by -25 % to -30 % (none up).
+The live app recomputes the table every day from live CoinGecko history (on 7 Dec 2026: +25.7 %, 80 % up).
 The window holds a single market cycle and its samples overlap, so the app shows this with its sample size and these
 limits.
 
