@@ -12,8 +12,8 @@ Around it: funding, open interest and basis per venue from /derivatives; corpora
 
 CoinGecko endpoints: /coins/markets, /coins/{id}/market_chart, /derivatives, /global, /companies and /governments public_treasury, /entities/list, /public_treasury/{entity}/transaction_history, /rwas/markets, /coins/list with platforms, /onchain/networks/solana/tokens/multi.
 
-Live app: [X]
-Repo: [X]
+Live app: https://riskpilot-roan.vercel.app
+Repo: https://github.com/OxToF/riskpilot
 Demo: [X]
 
 ## 3-minute demo script
@@ -33,7 +33,7 @@ Demo: [X]
 ## Checklist before submitting
 
 - [ ] Analyst key requested at https://tally.so/r/4arjxO (deadline 12 Dec, 23:59 UTC), then put in `.env.local` and in Vercel
-- [ ] Public GitHub repo (`.env.local` is gitignored, so no key gets committed)
+- [x] Public GitHub repo (`.env.local` is gitignored, so no key gets committed)
 - [ ] Vercel deploy with `COINGECKO_API_KEY`, `COINGECKO_API_PLAN=pro` and a Solana RPC (Helius key restricted to the domain)
 - [ ] Telegram bot: @BotFather token, `TELEGRAM_WEBHOOK_SECRET`, `CRON_SECRET`, `APP_URL`, Upstash Redis in Vercel, then the `curl` to `/api/telegram/setup` (README, "Telegram bot"); add the bot's @handle to the submission text
 - [ ] Screenshots retaken with the key (data loads in seconds instead of a minute)

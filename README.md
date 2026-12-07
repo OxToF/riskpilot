@@ -8,7 +8,7 @@ checks each route against the CoinGecko price before you sign.
 Built for the *Long Tail: Trading & Financial Markets with CoinGecko Data* track (Superteam Earn × CoinGecko).
 The whole project was built from 1 December 2026 onwards.
 
-> Live app: `<deployed URL>` · Demo video (3 min): `<link>`
+> Live app: https://riskpilot-roan.vercel.app · Blink: `https://riskpilot-roan.vercel.app/api/actions/dca?budget=100&reserve=800` · Demo video (3 min): `<link>`
 
 ## The problem
 
@@ -146,7 +146,7 @@ curl -X POST localhost:3210/api/telegram/webhook -H 'content-type: application/j
 ## Run it
 
 ```bash
-git clone <repo> && cd riskpilot
+git clone https://github.com/OxToF/riskpilot && cd riskpilot
 npm install
 cp .env.example .env.local   # add your CoinGecko key (Analyst/Demo) and a Solana RPC
 npm run dev                  # http://localhost:3210
