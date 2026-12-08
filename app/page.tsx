@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Pulse } from "@/components/Pulse";
-import { ThisWeek } from "@/components/ThisWeek";
+import { Market } from "@/components/Market";
 import { Agent, DEFAULT_CONFIG, type AgentConfig } from "@/components/Agent";
 import { Backtest } from "@/components/Backtest";
 import { Institutions, Stocks, Wallet } from "@/components/Panels";
@@ -9,11 +8,13 @@ import { Attribution, ErrorBox, Skel, useApi } from "@/components/ui";
 import { connect, providers, type Provider } from "@/lib/solana-client.ts";
 import type { MarketData, StocksData, TreasuryData } from "@/lib/types.ts";
 
-const TABS = ["Today", "Agent", "Backtest", "Institutions", "Stocks", "Wallet"] as const;
+const TABS = ["Market", "DCA", "Stocks", "Institutions", "Wallet"] as const;
+// Old links (#Today, #Agent, #Backtest) still land on the right tab.
+const LEGACY: Record<string, Tab> = { Today: "Market", Agent: "DCA", agent: "DCA", Backtest: "DCA" };
 type Tab = (typeof TABS)[number];
 
 export default function Home() {
-  const [tab, setTab] = useState<Tab>("Today");
+  const [tab, setTab] = useState<Tab>("Market");
   const market = useApi<MarketData>("/api/market", 120_000);
   const stocks = useApi<StocksData>("/api/stocks", 300_000);
   const treasury = useApi<TreasuryData>("/api/treasury", 600_000);
@@ -31,18 +32,12 @@ export default function Home() {
     const read = () => {
       const h = location.hash.slice(1);
       if (TABS.includes(h as Tab)) setTab(h as Tab);
+      else if (LEGACY[h]) setTab(LEGACY[h]);
     };
     read();
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
-  useEffect(() => {
-    // The backtest reads the agent's saved strategy.
-    try {
-      const s = localStorage.getItem("rp.agent.cfg");
-      if (s) setCfg({ ...DEFAULT_CONFIG, ...JSON.parse(s) });
-    } catch {}
-  }, [tab]);
 
   async function onConnect() {
     setWalletErr(null);
@@ -69,7 +64,7 @@ export default function Home() {
             {TABS.map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => go(t)}>{t}</button>)}
           </nav>
           <div className="spacer" />
-          {market.data && (snapshot ? <span className="pill warn" title="Recorded CoinGecko data, no API key configured">CG snapshot</span> : <span className="pill good" title="CoinGecko API plan in use">CG live · {market.data.plan}</span>)}
+          {market.data && (snapshot ? <span className="pill warn" title="Recorded CoinGecko data, no API key configured">Demo data</span> : <span className="live" title={`CoinGecko API, ${market.data.plan} plan`}><i />Live data</span>)}
           {owner ? (
             <button onClick={async () => { await provider?.disconnect?.(); setOwner(null); setProvider(null); }} title="Disconnect">
               ◎ {owner.slice(0, 4)}…{owner.slice(-4)}
@@ -86,14 +81,14 @@ export default function Home() {
             Demo mode: real CoinGecko data recorded on {new Date(snapshot).toLocaleString()}, served as is because no API key is configured. Jupiter quotes and wallet reads stay live. Set COINGECKO_API_KEY for live market data.
           </div>
         )}
-        {tab === "Today" && (market.data ? (
+        {market.error && !market.data && <div style={{ marginTop: 20 }}><ErrorBox error={market.error} retry={market.reload} /></div>}
+        {tab === "Market" && (market.data ? <Market m={market.data} onOpenDca={() => go("DCA")} /> : !market.error && <Loading />)}
+        {tab === "DCA" && (market.data ? (
           <>
-            <div style={{ marginTop: 18 }}><ThisWeek market={market.data} treasury={treasury.data} onOpenAgent={() => go("Agent")} /></div>
-            <Pulse m={market.data} />
+            <Agent market={market.data} stocks={stocks.data} wallet={{ provider, owner }} onConfig={setCfg} />
+            <Backtest market={market.data} cfg={cfg} />
           </>
-        ) : market.error ? <div style={{ marginTop: 20 }}><ErrorBox error={market.error} retry={market.reload} /></div> : <Loading />)}
-        {tab === "Agent" && (market.data ? <Agent market={market.data} stocks={stocks.data} wallet={{ provider, owner }} /> : <Loading />)}
-        {tab === "Backtest" && (market.data ? <Backtest market={market.data} cfg={cfg} /> : <Loading />)}
+        ) : !market.error && <Loading />)}
         {tab === "Institutions" && <Institutions data={treasury.data} error={treasury.error} reload={treasury.reload} />}
         {tab === "Stocks" && <Stocks data={stocks.data} error={stocks.error} reload={stocks.reload} />}
         {tab === "Wallet" && <Wallet owner={owner} />}

@@ -25,6 +25,11 @@ export const DEFAULT_CONFIG: AgentConfig = {
     { id: "solana", symbol: "SOL", target: 0.3, mint: "So11111111111111111111111111111111111111112", decimals: 9 },
   ],
 };
+export const STYLES: { p: Profile; name: string; desc: string }[] = [
+  { p: "conservative", name: "Careful", desc: "Buys 0.5× to 1.5× the amount. Small swings." },
+  { p: "balanced", name: "Balanced", desc: "0.25× to 2×. Pauses when the market is overheated." },
+  { p: "aggressive", name: "Bold", desc: "0× to 3×. Waits for dips, then buys hard." },
+];
 const EMPTY: State = { reserve: 0, lastRun: 0, fills: [], journal: [], cycle: null };
 
 function useStored<T>(key: string, init: T): [T, (v: T | ((p: T) => T)) => void] {
@@ -46,12 +51,18 @@ function useStored<T>(key: string, init: T): [T, (v: T | ((p: T) => T)) => void]
   return [v, setV];
 }
 
-export function Agent({ market, stocks, wallet }: { market: any; stocks: any; wallet: { provider: Provider | null; owner: string | null } }) {
+export function Agent({ market, stocks, wallet, onConfig }: { market: any; stocks: any; wallet: { provider: Provider | null; owner: string | null }; onConfig?: (c: AgentConfig) => void }) {
   const [cfg, setCfg] = useStored<AgentConfig>("rp.agent.cfg", DEFAULT_CONFIG);
+  useEffect(() => onConfig?.(cfg), [cfg, onConfig]);
   const [st, setSt] = useStored<State>("rp.agent.state", EMPTY);
   const [extraSeries, setExtraSeries] = useState<Record<string, number[]>>({});
   const [quotes, setQuotes] = useState<Record<string, Quote | { error: string }>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [running, setRunning] = useState<"paper" | "live" | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  // Outcome of each order of the last one-click buy, shown under the decision.
+  const [result, setResult] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const note = (id: string, ok: boolean, text: string) => setResult((r) => ({ ...r, [id]: { ok, text } }));
 
   const stockRows: any[] = stocks?.rows || [];
   // In demo mode prices come from a recorded snapshot: fine for paper, never for signing real trades.
@@ -124,13 +135,14 @@ export function Agent({ market, stocks, wallet }: { market: any; stocks: any; wa
     }
   }
 
-  async function fill(o: Plan["orders"][number], mode: "paper" | "live") {
+  async function fill(o: Plan["orders"][number], mode: "paper" | "live", fresh = false) {
     setBusy(o.id);
     try {
-      const q = (quotes[o.id] && !("error" in quotes[o.id]) ? quotes[o.id] : await getQuote(o)) as Quote | null;
+      const q = (!fresh && quotes[o.id] && !("error" in quotes[o.id]) ? quotes[o.id] : await getQuote(o)) as Quote | null;
       if (!q) throw new Error("No route");
       if (q.deviation > cfg.maxDeviation) {
         log(`  ${o.symbol}: BLOCKED. Route price ${usd(q.execPrice)} is ${pct(q.deviation, 2)} above CoinGecko ${usd(q.refPrice)} (limit ${pct(cfg.maxDeviation, 1)}).`);
+        note(o.id, false, `Blocked: the best route costs ${pct(q.deviation, 2)} more than the CoinGecko price (your limit is ${pct(cfg.maxDeviation, 1)}).`);
         return;
       }
       let sig: string | undefined;
@@ -143,6 +155,7 @@ export function Agent({ market, stocks, wallet }: { market: any; stocks: any; wa
         sig = ex.signature;
         real = ex;
       }
+      note(o.id, true, `${mode === "live" ? "Bought" : "Practice buy:"} ${num(real.outUnits, 6)} ${o.symbol} at ${usd(real.execPrice)}`);
       const f: Fill = { t: Date.now(), id: o.id, symbol: o.symbol, usd: real.inUsd, units: real.outUnits, price: real.execPrice, ref: q.refPrice, mode, sig };
       setSt((s) => {
         const c = s.cycle!;
@@ -150,6 +163,7 @@ export function Agent({ market, stocks, wallet }: { market: any; stocks: any; wa
         return closeIfDone(nc, { ...s, fills: [f, ...s.fills], journal: [`${new Date().toLocaleString()}    ${mode === "live" ? "Confirmed on-chain" : "Paper fill"} ${o.symbol}: ${usd(real.inUsd)} -> ${num(real.outUnits, 6)} @ ${usd(real.execPrice)} (CoinGecko ${usd(q.refPrice)}, ${pct(real.deviation, 2)})${sig ? " tx " + sig : ""}`, ...s.journal] });
       });
     } catch (e: any) {
+      note(o.id, false, `Failed: ${e.message}`);
       log(`  ${o.symbol}: failed: ${e.message}${mode === "live" ? " · If you signed, check your wallet history before retrying, to avoid buying twice." : ""}`);
     } finally {
       setBusy(null);
@@ -209,150 +223,246 @@ export function Agent({ market, stocks, wallet }: { market: any; stocks: any; wa
   };
   const cycle = st.cycle && !st.cycle.closed ? st.cycle : null;
 
+  async function executeAll(mode: "paper" | "live") {
+    if (!preview || running) return;
+    if (mode === "live" && !wallet.owner) return setMsg("Connect your wallet first (top right).");
+    if (mode === "live" && snapshot) return setMsg("Real buys need live CoinGecko prices: set an API key.");
+    setMsg(null);
+    setResult({});
+    setRunning(mode);
+    setCfg((c) => ({ ...c, mode }));
+    runCycle();
+    try {
+      for (const o of preview.orders) if (o.usd > 0) await fill(o, mode, true);
+    } finally {
+      setRunning(null);
+    }
+  }
+
+  const style = STYLES.find((s) => s.p === cfg.profile)!;
+  const spend = preview?.spend ?? 0;
+  const ratio = spend / cfg.budget;
+  const capped = !!preview?.journal.some((j) => j.startsWith("Decide: wanted"));
+  const lastCycle = st.cycle;
+  const fillsOf = (id: string) => lastCycle?.filled[id];
+
   return (
     <>
-      <div className="section-title"><h2>DCA agent</h2><p>Observe the market, size each buy from its risk score, execute on Solana through Jupiter. You keep the keys.</p></div>
-      <div className="grid g2">
+      <div className="page-head">
+        <h1>Smart DCA</h1>
+        <p>Invest a fixed amount on a schedule, and let the market decide how much: more when prices are discounted, less when they are stretched. Non-custodial: you sign every buy.</p>
+      </div>
+
+      <div className="dca">
         <div className="card">
-          <h3>Strategy</h3>
-          <div className="row" style={{ gap: 14, alignItems: "flex-end" }}>
-            <label className="f">Base budget / cycle (USDC)<input type="number" min={1} value={cfg.budget} onChange={(e) => setCfg({ ...cfg, budget: Math.max(1, +e.target.value) })} style={{ width: 130 }} /></label>
-            <label className="f">Every<select value={cfg.everyDays} onChange={(e) => setCfg({ ...cfg, everyDays: +e.target.value })}>{[1, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 1 ? "day" : `${d} days`}</option>)}</select></label>
-            <label className="f" title="USDC set aside for the agent to deploy when risk is low. Without it the agent can only scale buys down, never up.">Reserve (dry powder)<input type="number" min={0} step={50} value={Math.round(st.reserve * 100) / 100} onChange={(e) => setSt((x) => ({ ...x, reserve: Math.max(0, +e.target.value) }))} style={{ width: 110 }} /></label>
-            <label className="f">Risk profile<select value={cfg.profile} onChange={(e) => setCfg({ ...cfg, profile: e.target.value as Profile })}>{(Object.keys(PROFILES) as Profile[]).map((p) => <option key={p} value={p}>{PROFILES[p].label}</option>)}</select></label>
-          </div>
-          <table style={{ marginTop: 12 }}>
-            <thead><tr><th>Asset</th><th className="r">Target</th><th className="r">Risk</th><th className="r">Multiplier</th><th /></tr></thead>
-            <tbody>
-              {cfg.holdings.map((h, i) => {
-                const v = views[i];
-                const o = preview?.orders.find((x) => x.id === h.id);
-                return (
-                  <tr key={h.id}>
-                    <td><b>{h.symbol}</b></td>
-                    <td className="r"><input type="number" step={5} min={0} max={100} value={Math.round(h.target * 100)} onChange={(e) => setH(i, { target: Math.max(0, +e.target.value) / 100 })} style={{ width: 64 }} />%</td>
-                    <td className="r">{Number.isFinite(v?.score) ? <span className={`pill ${band(v.score).tone}`}>{v.score.toFixed(0)}</span> : <span className="muted small">loading…</span>}</td>
-                    <td className="r num">{o ? o.multiplier.toFixed(2) + "x" : "–"}</td>
-                    <td className="r">{i > 2 && <button className="ghost" onClick={() => setCfg((c) => ({ ...c, holdings: c.holdings.filter((_, k) => k !== i) }))}>✕</button>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {st.reserve < cfg.budget && preview && preview.orders.some((o) => o.multiplier > 1) && (
-            <div className="note" style={{ marginTop: 8 }}>
-              The score says buy more than usual, but there is no reserve to draw from, so buys are capped at the base budget.{" "}
-              <button className="ghost small" onClick={() => setSt((x) => ({ ...x, reserve: cfg.budget * 8 }))}>Set reserve to 8 cycles ({usd(cfg.budget * 8, 0)})</button>
+          <h2 className="step"><i>1</i>Your plan</h2>
+          <div className="field">
+            <label>Amount each time</label>
+            <div className="row">
+              <span className="input-usd"><input type="number" min={1} value={cfg.budget} onChange={(e) => setCfg({ ...cfg, budget: Math.max(1, +e.target.value) })} /> USDC</span>
+              <div className="seg">{[[7, "Every week"], [14, "Every 2 weeks"], [30, "Every month"]].map(([d, l]) => <button key={d} className={cfg.everyDays === d ? "on" : ""} onClick={() => setCfg({ ...cfg, everyDays: d as number })}>{l}</button>)}</div>
             </div>
-          )}
-          {Math.abs(totalTarget - 1) > 0.001 && <div className="note" style={{ marginTop: 8 }}>Targets add up to {(totalTarget * 100).toFixed(0)}%. Base spend per cycle is {usd(cfg.budget * totalTarget)} before risk scaling.</div>}
-          <div className="row" style={{ marginTop: 10 }}>
-            <select defaultValue="" onChange={(e) => { addStock(e.target.value); e.target.value = ""; }}>
-              <option value="" disabled>+ Add a tokenized stock / ETF (xStocks)</option>
-              {stockRows.filter((r) => r.mint && !cfg.holdings.find((h) => h.id === r.id)).map((r) => <option key={r.id} value={r.id}>{r.symbol} · {r.name} · liq {compact(r.liquidityUsd)}</option>)}
-            </select>
           </div>
-          <div className="row" style={{ marginTop: 14, gap: 14 }}>
-            <div className="seg">
-              <button className={cfg.mode === "paper" ? "on" : ""} onClick={() => setCfg({ ...cfg, mode: "paper" })}>Paper (real Jupiter quotes)</button>
-              <button className={cfg.mode === "live" ? "on" : ""} onClick={() => setCfg({ ...cfg, mode: "live" })}>Live (wallet signs)</button>
+          <div className="field">
+            <label>Style</label>
+            <div className="choices">
+              {STYLES.map((s) => (
+                <button key={s.p} className={`choice ${cfg.profile === s.p ? "on" : ""}`} onClick={() => setCfg({ ...cfg, profile: s.p })}>
+                  <b>{s.name}</b><span>{s.desc}</span>
+                </button>
+              ))}
             </div>
-            <label className="row small muted" title="Uses your connected wallet's holdings to tilt buys toward under-weight assets"><input type="checkbox" checked={cfg.rebalance} onChange={(e) => setCfg({ ...cfg, rebalance: e.target.checked })} /> Rebalance via wallet{cfg.rebalance && !wallet.owner && " (connect a wallet)"}</label>
-            <label className="row small muted"><input type="checkbox" checked={cfg.autopilot} onChange={(e) => { setCfg({ ...cfg, autopilot: e.target.checked }); if (e.target.checked && "Notification" in window) Notification.requestPermission(); }} /> Autopilot</label>
-            <label className="row small muted">Max route deviation vs CoinGecko <input type="number" step={0.1} min={0.1} value={(cfg.maxDeviation * 100).toFixed(1)} onChange={(e) => setCfg({ ...cfg, maxDeviation: +e.target.value / 100 })} style={{ width: 64 }} />%</label>
           </div>
-          {snapshot && <div className="note" style={{ marginTop: 12 }}>Demo snapshot: paper mode compares live Jupiter routes with recorded CoinGecko prices, so deviations reflect the time gap. Live signing is disabled until a CoinGecko key is set; the Blink fetches a fresh CoinGecko price before building any transaction.</div>}
-          <div className="note" style={{ marginTop: 12 }}>
-            Guardrails: buys pause above score {PROFILES[cfg.profile].pauseAbove}; a 24h drop over {DEFAULT_GUARDS.crashPct * 100}% splits the buy in two cycles; xStock orders are capped at {DEFAULT_GUARDS.maxLiqShare * 100}% of on-chain pool liquidity and skipped under {compact(DEFAULT_GUARDS.minLiquidityUsd)}; every route is checked against the CoinGecko price before signing; max {usd(DEFAULT_GUARDS.maxOrderUsd)} per order. Unspent budget goes to a reserve the agent deploys when risk is low.
+          <div className="field">
+            <label>What to buy</label>
+            <div className="split">
+              {cfg.holdings.map((h, i) => (
+                <span key={h.id} className="split-item">
+                  <b>{h.symbol}</b>
+                  <input type="number" step={5} min={0} max={100} value={Math.round(h.target * 100)} onChange={(e) => setH(i, { target: Math.max(0, +e.target.value) / 100 })} />%
+                  {i > 2 && <button className="link" title="Remove" onClick={() => setCfg((c) => ({ ...c, holdings: c.holdings.filter((_, k) => k !== i) }))}>✕</button>}
+                </span>
+              ))}
+            </div>
+            {Math.abs(totalTarget - 1) > 0.001 && <div className="hint warn">The split adds up to {(totalTarget * 100).toFixed(0)}%, so the base buy is {usd(cfg.budget * totalTarget)}.</div>}
+          </div>
+          <div className="field">
+            <label>Cushion for dips</label>
+            <div className="row">
+              <span className="input-usd"><input type="number" min={0} step={50} value={Math.round(st.reserve * 100) / 100} onChange={(e) => setSt((x) => ({ ...x, reserve: Math.max(0, +e.target.value) }))} /> USDC</span>
+              {st.reserve < cfg.budget * 4 && <button className="ghost small" onClick={() => setSt((x) => ({ ...x, reserve: cfg.budget * 8 }))}>Use 8× = {usd(cfg.budget * 8, 0)}</button>}
+            </div>
+            <div className="hint">Money set aside that the agent may spend when prices are low. Without it, it can only buy less, never more. What it does not spend goes back here.</div>
           </div>
         </div>
 
-        <div className="card">
-          <div className="row between">
-            <h3 style={{ margin: 0 }}>Agent cycle</h3>
-            <span className="small muted">Reserve <b className="num">{usd(st.reserve)}</b> · {st.lastRun ? (isDue ? <span className="up">cycle due</span> : <>next in {Math.ceil((due - Date.now()) / 3600_000)}h</>) : "never run"}</span>
-          </div>
-          {!cycle && preview && (
+        <div className="card decision">
+          <h2 className="step"><i>2</i>This {cfg.everyDays === 7 ? "week" : "cycle"}&apos;s buy</h2>
+          {!preview ? <p className="muted">Scoring assets…</p> : (
             <>
-              <p className="muted small">Preview of what the agent would do right now. Available cash: {usd(cfg.budget + st.reserve)}.</p>
-              {preview.orders.map((o) => <OrderBox key={o.id} o={o} />)}
-              <div className="journal" style={{ marginTop: 8 }}>{preview.journal.map((l, k) => <div key={k}>{l}</div>)}</div>
-              <div className="row" style={{ marginTop: 12 }}>
-                <button className="primary" onClick={() => runCycle()} disabled={!ready}>Run cycle now · {usd(preview.spend)}</button>
-                <a className="small" href={`https://dial.to/?action=solana-action:${encodeURIComponent(blinkUrl)}`} target="_blank" rel="noreferrer" title="Solana Action: sign this cycle from any Blink client, phone included. Needs the deployed URL.">Open as Blink ↗</a>
-                <button className="ghost small" onClick={() => navigator.clipboard.writeText(blinkUrl)}>Copy Action URL</button>
-                {st.lastRun > 0 && !isDue && <span className="small muted">Running early is fine; the next due date moves.</span>}
+              <div className="amount">{usd(spend, 0)}</div>
+              <p className="lead">
+                {spend < 1 ? "Prices are too stretched: the agent skips this cycle and keeps the money."
+                  : ratio > 1.02 ? <>That is <b>{ratio.toFixed(2)}×</b> your usual amount: prices are discounted, so the agent buys more, using {usd(spend - cfg.budget, 0)} from your cushion.</>
+                  : ratio < 0.98 ? <>That is <b>{ratio.toFixed(2)}×</b> your usual amount: prices are stretched, so {usd(cfg.budget - spend, 0)} goes to your cushion.</>
+                  : capped ? <>Prices are discounted and the agent would buy more, but your cushion is empty. Add one to buy the dip.</>
+                  : <>Your usual amount: the market is neither cheap nor stretched.</>}
+              </p>
+              <div className="bars">
+                {preview.orders.map((o) => {
+                  const max = Math.max(...preview.orders.map((x) => x.usd), 1);
+                  const f = fillsOf(o.id);
+                  return (
+                    <div key={o.id} className="bar-row" title={o.reasons.join(" ")}>
+                      <b>{o.symbol}</b>
+                      <div className="bar-track"><div style={{ width: `${(o.usd / max) * 100}%`, background: `var(--${band(o.score).tone === "bad" ? "bad" : band(o.score).tone === "warn" ? "warn" : "good"})` }} /></div>
+                      <span className="num">{o.usd >= 0.01 ? usd(o.usd) : "skip"}</span>
+                      <span className={`chip ${band(o.score).tone === "good" || band(o.score).tone === "ok" ? "good" : band(o.score).tone}`}>{Number.isFinite(o.score) ? `${o.score.toFixed(0)} · ${band(o.score).label}` : "–"}</span>
+                      {f != null && <span className="chip good">✓ {usd(f)}</span>}
+                      {result[o.id] && <div className={`bar-result ${result[o.id].ok ? "up" : "warn-t"}`}>{result[o.id].ok ? "✓ " : "⚠ "}{result[o.id].text}</div>}
+                    </div>
+                  );
+                })}
               </div>
-            </>
-          )}
-          {!preview && <p className="muted">Scoring assets…</p>}
-          {cycle && (
-            <>
-              <p className="muted small">Cycle started {new Date(cycle.t).toLocaleString()}. {cfg.mode === "live" ? "Each order: get a Jupiter route, compare with CoinGecko, sign in your wallet." : "Paper mode fills at the real Jupiter route price."}</p>
-              {cycle.plan.orders.map((o) => {
-                const q = quotes[o.id];
-                const done = cycle.done[o.id];
-                return (
-                  <OrderBox key={o.id} o={o} done={done} filled={cycle.filled[o.id]}>
-                    {q && !("error" in q) && (
-                      <div className="small" style={{ marginTop: 6 }}>
-                        Route <b>{q.route || "direct"}</b>: {num(q.outUnits, 6)} {o.symbol} @ {usd(q.execPrice)} vs CoinGecko {usd(q.refPrice)} ·{" "}
-                        <span className={q.deviation > cfg.maxDeviation ? "down" : "up"}>{pct(q.deviation, 2)}</span> · impact {pct(q.impact, 3)}
-                      </div>
-                    )}
-                    {q && "error" in q && <div className="small err">{q.error}</div>}
-                    {!done && o.usd > 0 && (
-                      <div className="row" style={{ marginTop: 8 }}>
-                        <button onClick={() => getQuote(o)} disabled={!!busy}>Quote</button>
-                        <button className="primary" disabled={!!busy || (cfg.mode === "live" && (!wallet.owner || snapshot))} title={cfg.mode === "live" && snapshot ? "Live trading needs live CoinGecko prices: set an API key" : undefined} onClick={() => fill(o, cfg.mode)}>
-                          {busy === o.id ? "…" : cfg.mode === "live" ? (wallet.owner ? "Sign & execute" : "Connect wallet") : "Paper fill"}
-                        </button>
-                        <button className="ghost" onClick={() => skip(o)}>Skip</button>
-                      </div>
-                    )}
-                  </OrderBox>
-                );
-              })}
-              <button className="ghost small" style={{ marginTop: 8 }} onClick={() => setSt((s) => ({ ...s, cycle: null }))}>Abandon cycle</button>
+              <div className="hint">Hover an asset for the agent&apos;s reasoning. Every route is checked against the CoinGecko price before you sign (max {pct(cfg.maxDeviation, 1)} off).</div>
+
+              <h2 className="step" style={{ marginTop: 18 }}><i>3</i>Buy</h2>
+              {st.lastRun > 0 && !isDue && <div className="hint" style={{ marginTop: -6, marginBottom: 10 }}>Already done this cycle on {new Date(st.lastRun).toLocaleDateString()}. Next buy due {new Date(due).toLocaleDateString()}: you can still buy now, the schedule moves.</div>}
+              <div className="row">
+                <button className="primary big" disabled={!ready || !!running || spend < 1 || !wallet.owner || snapshot} onClick={() => executeAll("live")} title={snapshot ? "Needs live CoinGecko prices" : !wallet.owner ? "Connect a wallet first" : undefined}>
+                  {running === "live" ? "Waiting for your wallet…" : `Buy ${usd(spend, 0)} with my wallet`}
+                </button>
+                <button disabled={!ready || !!running || spend < 1} onClick={() => executeAll("paper")}>{running === "paper" ? "Simulating…" : "Practice (no real money)"}</button>
+              </div>
+              {!wallet.owner && <div className="hint">Connect a Solana wallet (Phantom, Solflare, Backpack) to buy for real. Swaps go through Jupiter with USDC.</div>}
+              {snapshot && <div className="hint warn">Demo data: prices are from a recorded snapshot, so live routes often differ by more than the limit and get blocked. With a CoinGecko key everything is live.</div>}
+              {msg && <div className="hint warn">{msg}</div>}
+              <div className="other-ways small">
+                Other ways to sign:{" "}
+                <a href={`https://dial.to/?action=solana-action:${encodeURIComponent(blinkUrl)}`} target="_blank" rel="noreferrer">from your phone (Blink) ↗</a>
+                {" · "}
+                <button className="link" onClick={() => navigator.clipboard.writeText(blinkUrl)}>copy the Blink link</button>
+                {" · "}
+                <a href="https://t.me/Coingcko_Risk_Pilotbot" target="_blank" rel="noreferrer">weekly reminder on Telegram ↗</a>
+              </div>
             </>
           )}
         </div>
       </div>
 
-      <div className="grid g2" style={{ marginTop: 14 }}>
+      <div className="grid g2" style={{ marginTop: 16 }}>
         <div className="card">
-          <h3>{cfg.mode === "paper" ? "Paper" : "Live"} portfolio built by the agent</h3>
-          {positions.length === 0 ? <p className="muted">No fills yet. Run a cycle.</p> : (
+          <div className="row between">
+            <h2 style={{ margin: 0 }}>What you own</h2>
+            <div className="seg">
+              <button className={cfg.mode === "paper" ? "on" : ""} onClick={() => setCfg({ ...cfg, mode: "paper" })}>Practice</button>
+              <button className={cfg.mode === "live" ? "on" : ""} onClick={() => setCfg({ ...cfg, mode: "live" })}>Real</button>
+            </div>
+          </div>
+          {positions.length === 0 ? <p className="muted">Nothing yet. Make a {cfg.mode === "paper" ? "practice" : "real"} buy above.</p> : (
             <>
-              <div className="row" style={{ gap: 24, marginBottom: 8 }}>
+              <div className="row" style={{ gap: 28, margin: "10px 0" }}>
                 <div className="stat"><div className="k">Invested</div><div className="v">{usd(invested)}</div></div>
-                <div className="stat"><div className="k">Value</div><div className="v">{usd(value)}</div></div>
-                <div className="stat"><div className="k">P&L</div><div className={`v ${value >= invested ? "up" : "down"}`}>{usd(value - invested)} <span className="small">{pct(value / invested - 1)}</span></div></div>
+                <div className="stat"><div className="k">Worth now</div><div className="v">{usd(value)}</div></div>
+                <div className="stat"><div className="k">Gain / loss</div><div className={`v ${value >= invested ? "up" : "down"}`}>{pct(value / invested - 1)}</div></div>
               </div>
               <table>
-                <thead><tr><th>Asset</th><th className="r">Units</th><th className="r">Avg cost</th><th className="r">Price</th><th className="r">P&L</th></tr></thead>
+                <thead><tr><th>Asset</th><th className="r">Amount</th><th className="r">Avg price paid</th><th className="r">Price now</th><th className="r">Gain</th></tr></thead>
                 <tbody>{positions.map((p) => <tr key={p.id}><td>{p.symbol}</td><td className="r num">{num(p.units, 6)}</td><td className="r num">{usd(p.avg)}</td><td className="r num">{usd(p.price)}</td><td className="r"><Chg v={(p.value / p.cost - 1) * 100} /></td></tr>)}</tbody>
               </table>
             </>
           )}
-          {st.fills.length > 0 && (
-            <details style={{ marginTop: 10 }}>
-              <summary className="small muted">Fills ({st.fills.length})</summary>
-              <table><tbody>{st.fills.slice(0, 50).map((f, k) => (
-                <tr key={k}><td className="small">{new Date(f.t).toLocaleString()}</td><td>{f.symbol}</td><td className="r num">{usd(f.usd)}</td><td className="r num">@ {usd(f.price)}</td><td className="small">{f.mode}{f.sig && <> · <a href={`https://solscan.io/tx/${f.sig}`} target="_blank" rel="noreferrer">tx</a></>}</td></tr>
-              ))}</tbody></table>
-            </details>
-          )}
-          <div className="row" style={{ marginTop: 10 }}>
-            <button className="ghost small" onClick={() => confirm("Reset agent state (reserve, fills, journal)?") && setSt(EMPTY)}>Reset agent</button>
-          </div>
         </div>
         <div className="card">
-          <h3>Decision journal</h3>
-          <div className="journal">{st.journal.length ? st.journal.map((l, k) => <div key={k}>{l}</div>) : <span className="muted">Every observation, decision and execution is logged here.</span>}</div>
-          <div style={{ marginTop: 8 }}><Attribution what="Prices and risk inputs" /> <span className="small muted">· routes by Jupiter</span></div>
+          <h2 style={{ margin: "0 0 10px" }}>Activity</h2>
+          {st.journal.length ? (
+            <ul className="activity">{st.journal.slice(0, 8).map((l, k) => <li key={k}>{l}</li>)}</ul>
+          ) : <p className="muted">Every decision and every buy is logged here, with the prices used.</p>}
+          {st.journal.length > 8 && <div className="small muted">Full journal in Advanced below.</div>}
         </div>
       </div>
+
+      <details className="advanced">
+        <summary>Advanced: tokenized stocks, autopilot, guardrails, step-by-step execution</summary>
+        <div className="grid g2" style={{ marginTop: 12 }}>
+          <div className="card">
+            <h3>Settings</h3>
+            <div className="row" style={{ gap: 14 }}>
+              <select defaultValue="" onChange={(e) => { addStock(e.target.value); e.target.value = ""; }}>
+                <option value="" disabled>+ Add a tokenized stock / ETF (xStocks)</option>
+                {stockRows.filter((r) => r.mint && !cfg.holdings.find((h) => h.id === r.id)).map((r) => <option key={r.id} value={r.id}>{r.symbol} · {r.name} · liquidity {compact(r.liquidityUsd)}</option>)}
+              </select>
+              <label className="row small muted">Every <select value={cfg.everyDays} onChange={(e) => setCfg({ ...cfg, everyDays: +e.target.value })}>{[1, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 1 ? "day" : `${d} days`}</option>)}</select></label>
+            </div>
+            <div className="col" style={{ marginTop: 12 }}>
+              <label className="row small" title="Uses your connected wallet's holdings to tilt buys toward under-weight assets"><input type="checkbox" checked={cfg.rebalance} onChange={(e) => setCfg({ ...cfg, rebalance: e.target.checked })} /> Rebalance with my wallet: buy more of what I am under-weight in{cfg.rebalance && !wallet.owner && " (connect a wallet)"}</label>
+              <label className="row small"><input type="checkbox" checked={cfg.autopilot} onChange={(e) => { setCfg({ ...cfg, autopilot: e.target.checked }); if (e.target.checked && "Notification" in window) Notification.requestPermission(); }} /> Autopilot: run the cycle when due while this page is open (practice fills on its own, real buys wait for your signature)</label>
+              <label className="row small">Block a buy if the route price is more than <input type="number" step={0.1} min={0.1} value={(cfg.maxDeviation * 100).toFixed(1)} onChange={(e) => setCfg({ ...cfg, maxDeviation: +e.target.value / 100 })} style={{ width: 64 }} />% above CoinGecko</label>
+            </div>
+            <div className="note" style={{ marginTop: 12 }}>
+              Guardrails: buys pause above score {PROFILES[cfg.profile].pauseAbove} ({style.name}); a 24h drop over {DEFAULT_GUARDS.crashPct * 100}% splits the buy in two cycles; xStock orders are capped at {DEFAULT_GUARDS.maxLiqShare * 100}% of on-chain pool liquidity and skipped under {compact(DEFAULT_GUARDS.minLiquidityUsd)}; max {usd(DEFAULT_GUARDS.maxOrderUsd)} per order.
+            </div>
+            {snapshot && <div className="note" style={{ marginTop: 8 }}>Demo snapshot: real buys are disabled until a CoinGecko key is set.</div>}
+            <div className="row" style={{ marginTop: 12 }}>
+              <span className="small muted">Last cycle: {st.lastRun ? new Date(st.lastRun).toLocaleString() : "never"}{st.lastRun ? (isDue ? " · next one is due" : ` · next in ${Math.ceil((due - Date.now()) / 3600_000)} h`) : ""}</span>
+              <button className="ghost small" onClick={() => confirm("Reset the agent (cushion, fills, journal)?") && setSt(EMPTY)}>Reset agent</button>
+            </div>
+          </div>
+
+          <div className="card">
+            <h3>Step-by-step execution</h3>
+            {!cycle && preview && (
+              <>
+                {preview.orders.map((o) => <OrderBox key={o.id} o={o} />)}
+                <div className="row" style={{ marginTop: 10 }}>
+                  <button onClick={() => runCycle()} disabled={!ready}>Start a cycle · {usd(preview.spend)}</button>
+                  <span className="small muted">Then quote, fill or skip each order.</span>
+                </div>
+              </>
+            )}
+            {cycle && (
+              <>
+                {cycle.plan.orders.map((o) => {
+                  const q = quotes[o.id];
+                  const done = cycle.done[o.id];
+                  return (
+                    <OrderBox key={o.id} o={o} done={done} filled={cycle.filled[o.id]}>
+                      {q && !("error" in q) && (
+                        <div className="small" style={{ marginTop: 6 }}>
+                          Route <b>{q.route || "direct"}</b>: {num(q.outUnits, 6)} {o.symbol} @ {usd(q.execPrice)} vs CoinGecko {usd(q.refPrice)} ·{" "}
+                          <span className={q.deviation > cfg.maxDeviation ? "down" : "up"}>{pct(q.deviation, 2)}</span> · impact {pct(q.impact, 3)}
+                        </div>
+                      )}
+                      {q && "error" in q && <div className="small err">{q.error}</div>}
+                      {!done && o.usd > 0 && (
+                        <div className="row" style={{ marginTop: 8 }}>
+                          <button onClick={() => getQuote(o)} disabled={!!busy}>Quote</button>
+                          <button className="primary" disabled={!!busy || (cfg.mode === "live" && (!wallet.owner || snapshot))} onClick={() => fill(o, cfg.mode)}>
+                            {busy === o.id ? "…" : cfg.mode === "live" ? "Sign & execute" : "Practice fill"}
+                          </button>
+                          <button className="ghost" onClick={() => skip(o)}>Skip</button>
+                        </div>
+                      )}
+                    </OrderBox>
+                  );
+                })}
+                <button className="ghost small" style={{ marginTop: 8 }} onClick={() => setSt((s) => ({ ...s, cycle: null }))}>Abandon cycle</button>
+              </>
+            )}
+            <h3 style={{ marginTop: 16 }}>Full journal</h3>
+            <div className="journal">{st.journal.length ? st.journal.map((l, k) => <div key={k}>{l}</div>) : <span className="muted">Empty.</span>}</div>
+            {st.fills.length > 0 && (
+              <details style={{ marginTop: 10 }}>
+                <summary className="small muted">All fills ({st.fills.length})</summary>
+                <table><tbody>{st.fills.slice(0, 50).map((f, k) => (
+                  <tr key={k}><td className="small">{new Date(f.t).toLocaleString()}</td><td>{f.symbol}</td><td className="r num">{usd(f.usd)}</td><td className="r num">@ {usd(f.price)}</td><td className="small">{f.mode === "paper" ? "practice" : "real"}{f.sig && <> · <a href={`https://solscan.io/tx/${f.sig}`} target="_blank" rel="noreferrer">tx</a></>}</td></tr>
+                ))}</tbody></table>
+              </details>
+            )}
+          </div>
+        </div>
+      </details>
+      <div style={{ marginTop: 10 }}><Attribution what="Prices and risk inputs" /> <span className="small muted">· swaps routed by Jupiter</span></div>
     </>
   );
 }

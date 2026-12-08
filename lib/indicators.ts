@@ -179,3 +179,48 @@ export function aggregateFunding(tickers: { funding_rate: number | null; open_in
   const per8h = s / w / 100; // percent -> fraction
   return { per8h, annual: per8h * 3 * 365, oi: w };
 }
+
+/** Exponential moving average over the whole series (seeded with the first SMA). */
+export function ema(v: number[], n: number): (number | null)[] {
+  const out: (number | null)[] = new Array(v.length).fill(null);
+  if (v.length < n) return out;
+  const k = 2 / (n + 1);
+  let e = v.slice(0, n).reduce((a, b) => a + b, 0) / n;
+  out[n - 1] = e;
+  for (let i = n; i < v.length; i++) out[i] = e = v[i] * k + e * (1 - k);
+  return out;
+}
+
+export type Tone = "good" | "warn" | "bad" | "neutral";
+
+/** Plain-language trading signals from a daily close series (last value = today). */
+export function signals(p: number[], vols?: number[]) {
+  const i = p.length - 1;
+  const fast = ema(p, 50);
+  const slow = ema(p, 200);
+  let cross: { state: "golden" | "death"; daysAgo: number | null; gap: number } | null = null;
+  if (fast[i] != null && slow[i] != null) {
+    const above = (k: number) => (fast[k] as number) > (slow[k] as number);
+    const state = above(i) ? "golden" : "death";
+    let k = i;
+    while (k > 0 && fast[k - 1] != null && slow[k - 1] != null && above(k - 1) === above(i)) k--;
+    const found = k > 0 && fast[k - 1] != null && slow[k - 1] != null;
+    cross = { state, daysAgo: found ? i - k : null, gap: (fast[i] as number) / (slow[i] as number) - 1 };
+  }
+  const r = rsi(p, i);
+  const rsiTone: Tone = r < 30 ? "good" : r > 70 ? "bad" : "neutral";
+  let volume: { last: number; vs30: number } | null = null;
+  if (vols && vols.length > 31) {
+    const last = vols[vols.length - 1];
+    const base = vols.slice(-31, -1).reduce((a, b) => a + b, 0) / 30;
+    volume = { last, vs30: base ? last / base - 1 : 0 };
+  }
+  return {
+    rsi: { value: r, label: r < 30 ? "Oversold" : r > 70 ? "Overbought" : r < 45 ? "Weak" : r > 55 ? "Strong" : "Neutral", tone: rsiTone },
+    cross,
+    ema50: fast,
+    ema200: slow,
+    volume,
+    drawdown: drawdownFromHigh(p, i),
+  };
+}

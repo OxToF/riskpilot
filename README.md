@@ -21,10 +21,8 @@ five different places. RiskPilot puts it in one screen and turns it into a buy s
 
 | Tab | What you get |
 |---|---|
-| **Today** | **This cycle's decision first**: how much the agent would buy now, per asset, and the three or four facts behind it (regime, drawdown, funding, treasury flow). Below it, the market risk regime (0–100) plus a per-asset risk score for BTC, ETH and SOL. Each score breaks into five components: trend (price / 200-day average), RSI, drawdown from the 1-year high, volatility percentile and OI-weighted perp funding. You also get 1-day VaR 95 %, the max drawdown, the volume trend, global market cap, BTC dominance and the stablecoin share. |
-| **Derivatives** (on Today) | Funding per 8h and annualised, open interest and basis for each venue, aggregated by open-interest weight. |
-| **Agent** | A DCA agent that runs observe → decide → act. Its spend multiplier comes from the score (0.25x–2x on the Balanced profile). A **reserve** ("dry powder" you set aside, plus any budget the agent did not spend) is what lets it actually buy more when risk is low. **Rebalance via wallet** tilts buys toward the assets your wallet is under-weight in. It follows guardrails (listed below) and keeps a full decision journal. It works in **paper** mode, filled at real Jupiter route prices, or in **live** mode, where your wallet signs and the fill is recorded only after on-chain confirmation, from the balances that actually changed. **Autopilot** runs each cycle when it falls due, and every cycle can be opened as a **Blink** (below). |
-| **Backtest** | The *same* policy code replayed day by day on CoinGecko history against a plain DCA with **the same capital** (plain DCA spreads the starting reserve over every cycle, the agent deploys it when the score is low) and **the same swap cost** per buy. Compares final value, average cost per asset and max drawdown for all three profiles. Includes **"Does the score work?"**: every past day scored with the data available that day, grouped by band, against the return over the next 30 or 90 days. |
+| **Market** | The market at a glance. **Mood:** the RiskPilot entry score (0–100), the crypto **Fear & Greed** index with yesterday / last week / last month, total market cap and **24h volume**, BTC dominance and the stablecoin share. **One card per asset** (BTC, ETH, SOL) with a 6-month chart, its **EMA 50 and EMA 200**, and signals in plain words: trend (**EMA 50/200 cross**), **RSI 14**, **volume vs its 30-day average**, drop from the 1-year high, perp **funding**, **options put/call ratio** and **implied volatility**. "How the score is built" opens the five score components, VaR, max drawdown and funding per venue. Below: the **latest headlines**, filterable by BTC, ETH or SOL. |
+| **DCA** | Three steps. **1. Your plan:** amount, frequency, style (Careful 0.5×–1.5×, Balanced 0.25×–2×, Bold 0×–3×), split between assets, and a **cushion** for dips (money the agent may spend when prices are low; what it does not spend goes back to it). **2. This week's buy:** the amount, how it compares with your usual amount and why, per asset. **3. Buy:** one click to buy with your wallet (each route checked against CoinGecko, signed by you, recorded only after on-chain confirmation) or to practise with no real money at real Jupiter prices. The result of each order shows under it. Also: sign from a phone through the **Blink**, or get the cycle on **Telegram**. **Advanced** holds tokenized stocks, autopilot, wallet rebalancing, guardrails and step-by-step execution with the full journal. **Does it work?** replays the same agent on CoinGecko history against a plain DCA with the same money and the same fees, and checks what followed each score band. |
 | **Institutions** | Bitcoin, Ether and Solana corporate and government treasuries: holdings, % of supply, unrealised P&L, the share of holders below their cost basis, the latest on-record buys and sells with sources, and 30-day net flow. |
 | **Stocks** | xStocks (tokenized stocks and ETFs on Solana): price, 24h/7d change, volume, **on-chain pool liquidity**, **premium vs the cross-issuer tokenized price** and an execution-risk flag. Any of them can be added to the agent. |
 | **Wallet** | Connect Phantom, Solflare or Backpack. RiskPilot reads your SPL and Token-2022 balances, prices them with CoinGecko on-chain data, and computes portfolio VaR 95 %, annualised volatility, concentration (HHI), stablecoin share and the **hard-to-exit share** (positions worth more than 2 % of their pool liquidity). |
@@ -45,7 +43,7 @@ five different places. RiskPilot puts it in one screen and turns it into a buy s
 `/api/actions/dca` is a Solana Action, discoverable through `/actions.json`. `GET` returns this cycle's plan with
 one button per order, sized by the live score. `POST` builds the Jupiter swap for the signer's account, after
 checking the route price against CoinGecko (blocked above `maxdev`), and refuses any amount above the current plan
-even if the link was edited. The Agent tab has "Open as Blink" (dial.to) and "Copy Action URL", so a cycle can be
+even if the link was edited. The DCA tab links to it ("from your phone (Blink)", via dial.to) and can copy it, so a cycle can be
 signed from a phone or any Blink client.
 
 ```
@@ -97,6 +95,13 @@ metric in the snapshot can be recomputed from its raw series.
 | `/onchain/networks/solana/tokens/multi/{mints}` | On-chain price, pool liquidity (reserve), decimals and volume of Solana tokens, for the wallet and xStocks |
 
 Data is attributed to CoinGecko on every panel that shows it.
+
+**Other free sources, shown next to the CoinGecko data and credited on screen** ([`lib/extras.ts`](lib/extras.ts)):
+CoinGecko has no sentiment, options or news endpoint, so the Market tab adds the crypto Fear & Greed index from
+[alternative.me](https://alternative.me/crypto/fear-and-greed-index/), options put/call ratios and implied volatility
+(DVOL) from [Deribit](https://www.deribit.com)'s public API, and headlines from the public RSS feeds of Cointelegraph,
+Decrypt, The Block and CoinDesk (titles and links to the original articles only). None of them needs a key, and none
+feeds the risk score or the agent: they are context for the reader.
 
 ### Telegram bot
 
@@ -151,7 +156,7 @@ git clone https://github.com/OxToF/riskpilot && cd riskpilot
 npm install
 cp .env.example .env.local   # add your CoinGecko key (Analyst/Demo) and a Solana RPC
 npm run dev                  # http://localhost:3210
-npm test                     # indicators, policy, backtest, validation, snapshot, Telegram bot
+npm test                     # indicators, policy, backtest, validation, snapshot, Telegram bot, news/options parsers
 npm run snapshot             # re-record the demo snapshot (uses your key if set)
 ```
 
@@ -204,6 +209,7 @@ lib/plan.ts          one cycle server-side, shared by the Blink and the bot
 lib/telegram.ts      bot commands, messages and alerts (pure, unit-tested)
 app/api/actions/dca  Solana Action (Blink) for one DCA cycle
 app/api/telegram/*   bot webhook, daily cron, one-time setup
+lib/extras.ts        Fear & Greed, Deribit options, news RSS (keyless, unit-tested parsers)
 app/api/*            thin route handlers
 scripts/snapshot.ts  records data/demo from CoinGecko
 components/*         UI (dependency-free SVG charts)

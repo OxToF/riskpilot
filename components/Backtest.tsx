@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { backtest, PROFILES, type Profile } from "@/lib/agent.ts";
 import { validateScore } from "@/lib/validation.ts";
-import type { AgentConfig } from "./Agent";
+import { STYLES, type AgentConfig } from "./Agent";
 import { Attribution, Chart, num, pct, usd } from "./ui";
 
 export function Backtest({ market, cfg }: { market: any; cfg: AgentConfig }) {
@@ -52,22 +52,22 @@ export function Backtest({ market, cfg }: { market: any; cfg: AgentConfig }) {
 
   return (
     <>
-      <div className="section-title"><h2>Backtest</h2><p>The exact agent policy replayed day by day on CoinGecko history, against a plain fixed-amount DCA with the same capital and the same swap cost.</p></div>
+      <div className="page-head" style={{ marginTop: 34 }}><h1>Does it work?</h1><p>The same agent replayed day by day on CoinGecko price history, against a plain DCA that buys the same amount every time, with the same money and the same fees.</p></div>
       <div className="card">
         <div className="row" style={{ gap: 16, marginBottom: 10 }}>
-          <label className="f">Profile<select value={profile} onChange={(e) => setProfile(e.target.value as Profile)}>{(Object.keys(PROFILES) as Profile[]).map((p) => <option key={p} value={p}>{PROFILES[p].label}</option>)}</select></label>
+          <label className="f">Style<select value={profile} onChange={(e) => setProfile(e.target.value as Profile)}>{STYLES.map((s) => <option key={s.p} value={s.p}>{s.name}</option>)}</select></label>
           <label className="f">Every<select value={everyDays} onChange={(e) => setEvery(+e.target.value)}>{[1, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 1 ? "day" : `${d} days`}</option>)}</select></label>
-          <label className="f">Starting reserve<select value={seedCycles} onChange={(e) => setSeedCycles(+e.target.value)}>{[0, 4, 8, 13, 26].map((n) => <option key={n} value={n}>{n ? `${n} cycles · ${usd(n * cfg.budget, 0)}` : "none"}</option>)}</select></label>
+          <label className="f">Starting cushion<select value={seedCycles} onChange={(e) => setSeedCycles(+e.target.value)}>{[0, 4, 8, 13, 26].map((n) => <option key={n} value={n}>{n ? `${n} cycles · ${usd(n * cfg.budget, 0)}` : "none"}</option>)}</select></label>
           <label className="f">Swap cost (bps)<input type="number" min={0} max={200} value={feeBps} onChange={(e) => setFeeBps(Math.max(0, +e.target.value))} style={{ width: 80 }} /></label>
           <div className="small muted" style={{ alignSelf: "flex-end" }}>
             {cfg.holdings.map((h) => `${h.symbol} ${Math.round(h.target * 100)}%`).join(" · ")} · {usd(cfg.budget)} per cycle · {c.length} days tested after a {res.startIndex}-day warm-up
           </div>
         </div>
         <div className="grid g4" style={{ marginBottom: 12 }}>
-          <Kpi k="Capital (both)" v={usd(main.plain.contributed)} s={main.seed ? `${usd(main.seed, 0)} reserve + deposits` : "deposits only"} />
-          <Kpi k="Plain DCA final value" v={usd(main.plain.finalValue)} s={pct(main.plain.pnlPct)} tone={main.plain.pnl >= 0} />
-          <Kpi k="RiskPilot final value" v={usd(main.smart.finalValue)} s={`${pct(main.smart.pnlPct)} · incl. ${usd(c[c.length - 1].smartCash)} reserve`} tone={main.smart.pnl >= 0} />
-          <Kpi k="Edge vs plain DCA" v={pct(edge, 2)} s={`max drawdown ${pct(-main.smart.maxDD)} vs ${pct(-main.plain.maxDD)}`} tone={edge >= 0} />
+          <Kpi k="Money put in (both)" v={usd(main.plain.contributed)} s={main.seed ? `${usd(main.seed, 0)} cushion + deposits` : "deposits only"} />
+          <Kpi k="Plain DCA ends with" v={usd(main.plain.finalValue)} s={pct(main.plain.pnlPct)} tone={main.plain.pnl >= 0} />
+          <Kpi k="RiskPilot ends with" v={usd(main.smart.finalValue)} s={`${pct(main.smart.pnlPct)} · incl. ${usd(c[c.length - 1].smartCash)} unspent`} tone={main.smart.pnl >= 0} />
+          <Kpi k="Difference" v={pct(edge, 2)} s={`max drawdown ${pct(-main.smart.maxDD)} vs ${pct(-main.plain.maxDD)}`} tone={edge >= 0} />
         </div>
         <Chart
           x={c.map((p) => p.t)}
@@ -83,6 +83,8 @@ export function Backtest({ market, cfg }: { market: any; cfg: AgentConfig }) {
         />
       </div>
 
+      <details className="advanced">
+      <summary>Details: average price paid, every style, and does the score predict anything?</summary>
       <div className="grid g2" style={{ marginTop: 14 }}>
         <div className="card">
           <h3>Average cost per asset</h3>
@@ -104,7 +106,7 @@ export function Backtest({ market, cfg }: { market: any; cfg: AgentConfig }) {
             <tbody>
               <tr><td>Plain DCA</td><td className="r num">{usd(main.plain.finalValue)}</td><td className="r num">{pct(main.plain.pnlPct)}</td><td className="r num">{pct(-main.plain.maxDD)}</td><td className="r num">100%</td></tr>
               {res.all.map(({ p, r }) => (
-                <tr key={p}><td>{PROFILES[p].label}</td><td className="r num">{usd(r.smart.finalValue)}</td><td className="r num">{pct(r.smart.pnlPct)}</td><td className="r num">{pct(-r.smart.maxDD)}</td><td className="r num">{num((r.smart.invested / r.smart.contributed) * 100, 0)}%</td></tr>
+                <tr key={p}><td>{STYLES.find((s) => s.p === p)?.name} · {PROFILES[p].label.split(" · ")[1]}</td><td className="r num">{usd(r.smart.finalValue)}</td><td className="r num">{pct(r.smart.pnlPct)}</td><td className="r num">{pct(-r.smart.maxDD)}</td><td className="r num">{num((r.smart.invested / r.smart.contributed) * 100, 0)}%</td></tr>
               ))}
             </tbody>
           </table>
@@ -116,6 +118,7 @@ export function Backtest({ market, cfg }: { market: any; cfg: AgentConfig }) {
         </div>
       </div>
       <ScoreCheck market={market} />
+      </details>
       <div style={{ marginTop: 10 }}><Attribution what="Historical prices" /></div>
     </>
   );
