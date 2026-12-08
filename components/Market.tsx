@@ -124,7 +124,7 @@ function AssetCard({ a, opt }: { a: MarketAsset; opt: Sentiment["options"][strin
         <span className="price">{usd(a.price)}</span>
         <span className="small"><Chg v={a.change24h} /> 24h · <Chg v={a.change7d} /> 7d · <Chg v={a.change30d} /> 30d</span>
       </div>
-      <Chart x={x} height={140} fmt={(v) => usd(v, 0)} lines={[
+      <Chart x={x} height={140} fmt={(v) => usd(v, 0)} xFmt={(t) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" })} lines={[
         { name: "Price", color: "#5b8cff", data: price, area: true },
         { name: "EMA 50", color: "#f5b942", data: e50 },
         { name: "EMA 200", color: "#c084fc", data: e200, dash: true },
@@ -132,7 +132,7 @@ function AssetCard({ a, opt }: { a: MarketAsset; opt: Sentiment["options"][strin
 
       <div className="signals">
         <Signal
-          label="Trend, EMA 50/200"
+          label="Trend (EMA)"
           value={s.cross ? pct(s.cross.gap) : "–"}
           verdict={s.cross ? (s.cross.state === "golden" ? "Uptrend" : "Downtrend") : undefined}
           tone={s.cross ? (s.cross.state === "golden" ? "good" : "bad") : "neutral"}
