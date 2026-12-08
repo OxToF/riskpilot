@@ -23,7 +23,7 @@ export async function GET(req: Request) {
         await putSub(await sendCycle(s, data, appUrl(req)));
         out.cycles++;
       } else {
-        const { ok } = planFrom(paramsOf(s), data.market, data.stocks);
+        const { ok } = planFrom(paramsOf(s), data.market, data.stocks, data.cryptos);
         const a = alertsFor(s, ok.map((x) => x.view));
         if (a.text) {
           await send(s.chatId, a.text);

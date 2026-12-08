@@ -47,14 +47,14 @@ export function toQuery(p: PlanParams): string {
 export type PlanAsset = { h: Holding; mint: string; decimals: number; view: AssetView };
 
 /** Pure: builds the cycle from already loaded market and stocks data. */
-export function planFrom(p: PlanParams, market: any, stocks: any) {
+export function planFrom(p: PlanParams, market: any, stocks: any, cryptos?: any) {
   const assets = p.holdings.map((h): PlanAsset | null => {
     const core = CORE.find((c) => c.id === h.id);
     const a = market.assets.find((x: any) => x.id === h.id);
     if (core && a) return { h: { ...h, symbol: core.symbol }, mint: core.mint, decimals: core.decimals, view: { id: h.id, symbol: core.symbol, price: a.price, score: a.risk.score, change24h: a.change24h, liquidityUsd: null } };
-    const r = (stocks?.rows as any[] | undefined)?.find((x) => x.id === h.id);
+    const r = [...((stocks?.rows as any[]) || []), ...((cryptos?.rows as any[]) || [])].find((x) => x.id === h.id);
     if (!r?.mint || r.decimals == null) return null;
-    // xStocks are scored on price history in the app; here we take the neutral line so a remote cycle never over-buys an unscored asset.
+    // xStocks and other tokens are scored on price history in the app; here we take the neutral line so a remote cycle never over-buys an unscored asset.
     return { h: { ...h, symbol: r.symbol }, mint: r.mint, decimals: r.decimals, view: { id: h.id, symbol: r.symbol, price: r.price, score: 50, change24h: r.change24h, liquidityUsd: r.liquidityUsd } };
   });
   const missing = p.holdings.filter((_, i) => !assets[i]).map((h) => h.id);

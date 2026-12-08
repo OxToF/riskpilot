@@ -290,6 +290,47 @@ export async function stocks() {
 }
 
 // ---------------------------------------------------------------------------
+// Other cryptos the agent can buy: the largest coins by market cap that have a
+// Solana mint on CoinGecko and enough on-chain liquidity to route a buy.
+
+const SKIP = /usd|eur|dai|wrapped|staked|bridged|liquid staking|restaked|bitcoin|ether|solana|xstock/i;
+
+export async function cryptos() {
+  const core = new Set(CORE.map((c) => c.id));
+  const [list, mints] = await Promise.all([
+    cg<any[]>(`/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&price_change_percentage=24h,7d`, 600),
+    solanaMints(),
+  ]);
+  const picked = list
+    .filter((c) => !core.has(c.id) && !SKIP.test(`${c.symbol} ${c.name}`) && mints.get(c.id))
+    // Stablecoins are what the agent pays with, not what it buys.
+    .filter((c) => !(Math.abs((c.current_price ?? 0) - 1) < 0.03))
+    .map((c) => ({ c, mint: mints.get(c.id)! }));
+  const onchain = await onchainTokens(picked.map((x) => x.mint));
+  const rows = picked
+    .map(({ c, mint }) => {
+      const oc = onchain.get(mint);
+      return {
+        id: c.id as string,
+        symbol: String(c.symbol).toUpperCase(),
+        name: String(c.name),
+        image: c.image as string,
+        price: c.current_price as number,
+        change24h: (c.price_change_percentage_24h_in_currency ?? c.price_change_percentage_24h) as number | null,
+        change7d: c.price_change_percentage_7d_in_currency as number | null,
+        marketCap: c.market_cap as number,
+        mint,
+        decimals: oc?.decimals ?? null,
+        liquidityUsd: oc?.reserve ?? null,
+      };
+    })
+    // Only what a USDC buy can actually be routed into without moving the price.
+    .filter((r) => r.decimals != null && (r.liquidityUsd ?? 0) >= 250_000)
+    .slice(0, 40);
+  return { updatedAt: Date.now(), rows };
+}
+
+// ---------------------------------------------------------------------------
 // Wallet: Solana RPC balances priced and risk-scored with CoinGecko.
 
 const RPC = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";

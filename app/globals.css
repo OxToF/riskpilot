@@ -195,3 +195,13 @@ details.advanced[open] > summary::before { content: "▾ "; }
 .modal { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 60px #0009; }
 .wallet-btn { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); color: var(--text); text-decoration: none; }
 .wallet-btn:hover { border-color: var(--accent2); text-decoration: none; }
+
+.add-asset.on { border-color: var(--accent); }
+.picker { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--panel2); }
+.picker .search { flex: 1; min-width: 160px; }
+.pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; max-height: 300px; overflow-y: auto; margin-top: 10px; }
+.pick { display: grid; grid-template-columns: 22px 56px 1fr auto auto; align-items: center; gap: 8px; text-align: left; padding: 7px 9px; }
+.pick img, .pick > i { width: 22px; height: 22px; border-radius: 50%; background: var(--line); }
+.pick .name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.pick .num { font-size: 12px; }
+@media (max-width: 640px) { .pick-list { grid-template-columns: 1fr; } }

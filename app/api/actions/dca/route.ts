@@ -6,7 +6,7 @@
 
 import { PROFILES } from "@/lib/agent.ts";
 import { USDC_MINT } from "@/lib/data.ts";
-import { dataMode, loadMarket, loadStocks } from "@/lib/source.ts";
+import { dataMode, loadCryptos, loadMarket, loadStocks } from "@/lib/source.ts";
 import { cgSafe } from "@/lib/cg.ts";
 import { parseParams, planFrom, type PlanParams } from "@/lib/plan.ts";
 
@@ -27,8 +27,8 @@ const fail = (message: string, status = 400) => reply({ message }, status);
 const parse = (url: URL) => parseParams(url.searchParams);
 
 async function context(p: PlanParams) {
-  const [m, st] = await Promise.all([loadMarket(), loadStocks().catch(() => ({ rows: [] }))]);
-  return planFrom(p, m, st);
+  const [m, st, cr] = await Promise.all([loadMarket(), loadStocks().catch(() => ({ rows: [] })), loadCryptos().catch(() => ({ rows: [] }))]);
+  return planFrom(p, m, st, cr);
 }
 
 export async function OPTIONS() {

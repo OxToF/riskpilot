@@ -5,10 +5,11 @@
 //             no key is configured, so anyone can open the app in two seconds
 //             instead of waiting minutes on the keyless rate limit.
 
-import { market, stocks, treasury, series } from "./data.ts";
+import { market, stocks, treasury, series, cryptos } from "./data.ts";
 import demoMarket from "../data/demo/market.json";
 import demoStocks from "../data/demo/stocks.json";
 import demoTreasury from "../data/demo/treasury.json";
+import demoCryptos from "../data/demo/cryptos.json";
 
 export function dataMode(): "live" | "snapshot" {
   const forced = process.env.RISKPILOT_DATA;
@@ -23,6 +24,9 @@ export async function loadMarket(): Promise<any> {
 }
 export async function loadStocks(): Promise<any> {
   return dataMode() === "snapshot" ? tag(demoStocks) : { ...(await stocks()), source: { mode: "live" } };
+}
+export async function loadCryptos(): Promise<any> {
+  return dataMode() === "snapshot" ? tag(demoCryptos) : { ...(await cryptos()), source: { mode: "live" } };
 }
 export async function loadTreasury(): Promise<any> {
   return dataMode() === "snapshot" ? tag(demoTreasury) : { ...(await treasury()), source: { mode: "live" } };

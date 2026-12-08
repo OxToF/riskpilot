@@ -1,20 +1,20 @@
 // Glue between the bot logic, the market data and Telegram.
 
 import { planFrom } from "./plan.ts";
-import { loadMarket, loadStocks } from "./source.ts";
+import { loadCryptos, loadMarket, loadStocks } from "./source.ts";
 import { blinkLinks, cycleText, paramsOf, type Sub } from "./telegram.ts";
 import { send } from "./telegram-io.ts";
 import { band } from "./indicators.ts";
 
 export async function loadData() {
-  const [market, stocks] = await Promise.all([loadMarket(), loadStocks().catch(() => ({ rows: [] }))]);
-  return { market, stocks };
+  const [market, stocks, cryptos] = await Promise.all([loadMarket(), loadStocks().catch(() => ({ rows: [] })), loadCryptos().catch(() => ({ rows: [] }))]);
+  return { market, stocks, cryptos };
 }
 
 /** Sends the cycle to one subscriber and returns the subscription with the cycle recorded. */
-export async function sendCycle(s: Sub, data: { market: any; stocks: any }, appUrl: string): Promise<Sub> {
+export async function sendCycle(s: Sub, data: { market: any; stocks: any; cryptos?: any }, appUrl: string): Promise<Sub> {
   const p = paramsOf(s);
-  const { plan, ok } = planFrom(p, data.market, data.stocks);
+  const { plan, ok } = planFrom(p, data.market, data.stocks, data.cryptos);
   const { buttons } = blinkLinks(appUrl, p);
   await send(s.chatId, cycleText(s, plan, data.market.source?.mode === "snapshot"), plan.spend >= 1 ? buttons : buttons.slice(1).map((r) => r.slice(1)));
   const bands = Object.fromEntries(ok.map((a) => [a.h.id, band(a.view.score).label]));

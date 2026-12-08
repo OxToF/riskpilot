@@ -51,7 +51,7 @@ function useStored<T>(key: string, init: T): [T, (v: T | ((p: T) => T)) => void]
   return [v, setV];
 }
 
-export function Agent({ market, stocks, wallet, onConfig }: { market: any; stocks: any; wallet: { provider: Provider | null; owner: string | null; connect?: () => void }; onConfig?: (c: AgentConfig) => void }) {
+export function Agent({ market, stocks, cryptos, wallet, onConfig }: { market: any; stocks: any; cryptos?: any; wallet: { provider: Provider | null; owner: string | null; connect?: () => void }; onConfig?: (c: AgentConfig) => void }) {
   const [cfg, setCfg] = useStored<AgentConfig>("rp.agent.cfg", DEFAULT_CONFIG);
   useEffect(() => onConfig?.(cfg), [cfg, onConfig]);
   const [st, setSt] = useStored<State>("rp.agent.state", EMPTY);
@@ -65,6 +65,18 @@ export function Agent({ market, stocks, wallet, onConfig }: { market: any; stock
   const note = (id: string, ok: boolean, text: string) => setResult((r) => ({ ...r, [id]: { ok, text } }));
 
   const stockRows: any[] = stocks?.rows || [];
+  const cryptoRows: any[] = cryptos?.rows || [];
+  // Everything the agent can buy with USDC on Solana, in the picker's two groups.
+  const catalog = useMemo(() => ({
+    crypto: [
+      ...market.assets.map((a: any) => ({ id: a.id, symbol: a.symbol, name: a.name, image: a.image, price: a.price, change24h: a.change24h, mint: a.mint, decimals: a.decimals, liquidityUsd: null })),
+      ...cryptoRows,
+    ],
+    stock: stockRows.filter((r) => r.mint && r.decimals != null && (r.liquidityUsd ?? 0) >= DEFAULT_GUARDS.minLiquidityUsd),
+  }), [market, cryptoRows, stockRows]);
+  const [picking, setPicking] = useState(false);
+  const [kind, setKind] = useState<"crypto" | "stock">("crypto");
+  const [q, setQ] = useState("");
   // In demo mode prices come from a recorded snapshot: fine for paper, never for signing real trades.
   const snapshot = market.source?.mode === "snapshot";
   const [held, setHeld] = useState<Record<string, number> | null>(null);
@@ -91,12 +103,12 @@ export function Agent({ market, stocks, wallet, onConfig }: { market: any; stock
   const views: AssetView[] = useMemo(() => cfg.holdings.map((h) => {
     const core = market.assets.find((a: any) => a.id === h.id);
     if (core) return { id: h.id, symbol: h.symbol, price: core.price, score: core.risk.score, change24h: core.change24h, liquidityUsd: null };
-    const row = stockRows.find((r) => r.id === h.id);
+    const row = stockRows.find((r) => r.id === h.id) || cryptoRows.find((r) => r.id === h.id);
     const s = extraSeries[h.id];
     const price = row?.price ?? (s ? s[s.length - 1] : NaN);
     const score = s && s.length > 30 ? riskScore([...s, price], s.length).score : NaN;
     return { id: h.id, symbol: h.symbol, price, score, change24h: row?.change24h ?? null, liquidityUsd: row?.liquidityUsd ?? null };
-  }), [cfg.holdings, market, stockRows, extraSeries]);
+  }), [cfg.holdings, market, stockRows, cryptoRows, extraSeries]);
 
   const ready = views.every((v) => Number.isFinite(v.score) && Number.isFinite(v.price));
   const preview = ready ? decide(views, cfg.holdings, cfg.budget, st.reserve, cfg.profile, DEFAULT_GUARDS, cfg.rebalance ? held : null) : null;
@@ -216,11 +228,18 @@ export function Agent({ market, stocks, wallet, onConfig }: { market: any; stock
   const value = positions.reduce((a, p) => a + (Number.isFinite(p.value) ? p.value : 0), 0);
 
   const setH = (i: number, patch: Partial<AgentAsset>) => setCfg((c) => ({ ...c, holdings: c.holdings.map((h, k) => (k === i ? { ...h, ...patch } : h)) }));
-  const addStock = (id: string) => {
-    const r = stockRows.find((x) => x.id === id);
-    if (!r?.mint || cfg.holdings.find((h) => h.id === id)) return;
-    setCfg((c) => ({ ...c, holdings: [...c.holdings, { id, symbol: r.symbol, target: 0.1, mint: r.mint, decimals: r.decimals ?? 8 }] }));
+  const addAsset = (r: any) => {
+    if (!r?.mint || r.decimals == null || cfg.holdings.find((h) => h.id === r.id)) return;
+    // Make room for the newcomer: everyone shares 100% equally, then the user adjusts.
+    setCfg((c) => {
+      const hs = [...c.holdings, { id: r.id, symbol: r.symbol, target: 0, mint: r.mint, decimals: r.decimals }];
+      return { ...c, holdings: evenSplit(hs) };
+    });
   };
+  const removeAsset = (i: number) => setCfg((c) => ({ ...c, holdings: c.holdings.filter((_, k) => k !== i) }));
+  const held_ = new Set(cfg.holdings.map((h) => h.id));
+  const query = q.trim().toLowerCase();
+  const choices = catalog[kind].filter((r: any) => !held_.has(r.id) && (!query || r.symbol.toLowerCase().includes(query) || r.name.toLowerCase().includes(query)));
   const cycle = st.cycle && !st.cycle.closed ? st.cycle : null;
 
   async function executeAll(mode: "paper" | "live") {
@@ -280,11 +299,36 @@ export function Agent({ market, stocks, wallet, onConfig }: { market: any; stock
                 <span key={h.id} className="split-item">
                   <b>{h.symbol}</b>
                   <input type="number" step={5} min={0} max={100} value={Math.round(h.target * 100)} onChange={(e) => setH(i, { target: Math.max(0, +e.target.value) / 100 })} />%
-                  {i > 2 && <button className="link" title="Remove" onClick={() => setCfg((c) => ({ ...c, holdings: c.holdings.filter((_, k) => k !== i) }))}>✕</button>}
+                  {cfg.holdings.length > 1 && <button className="link" title={`Remove ${h.symbol}`} onClick={() => removeAsset(i)}>✕</button>}
                 </span>
               ))}
+              {cfg.holdings.length < 8 && <button className={`ghost small add-asset ${picking ? "on" : ""}`} onClick={() => setPicking(!picking)}>{picking ? "Done" : "+ Add an asset"}</button>}
             </div>
-            {Math.abs(totalTarget - 1) > 0.001 && <div className="hint warn">The split adds up to {(totalTarget * 100).toFixed(0)}%, so the base buy is {usd(cfg.budget * totalTarget)}.</div>}
+            {Math.abs(totalTarget - 1) > 0.001 && <div className="hint warn">The split adds up to {(totalTarget * 100).toFixed(0)}%, so the base buy is {usd(cfg.budget * totalTarget)}. <button className="link" onClick={() => setCfg((c) => ({ ...c, holdings: evenSplit(c.holdings) }))}>Split evenly</button></div>}
+            {picking && (
+              <div className="picker">
+                <div className="row">
+                  <div className="seg">
+                    <button className={kind === "crypto" ? "on" : ""} onClick={() => setKind("crypto")}>Crypto ({catalog.crypto.length})</button>
+                    <button className={kind === "stock" ? "on" : ""} onClick={() => setKind("stock")}>Stocks &amp; ETFs ({catalog.stock.length})</button>
+                  </div>
+                  <input className="search" placeholder="Search a name or ticker" value={q} onChange={(e) => setQ(e.target.value)} />
+                </div>
+                <div className="pick-list">
+                  {choices.length === 0 && <div className="muted small" style={{ padding: 10 }}>{kind === "stock" && !stocks ? "Loading stocks…" : kind === "crypto" && !cryptos ? "Loading cryptos…" : "Nothing matches."}</div>}
+                  {choices.map((r: any) => (
+                    <button key={r.id} className="pick" onClick={() => addAsset(r)} disabled={cfg.holdings.length >= 8}>
+                      {r.image ? <img src={r.image} alt="" /> : <i />}
+                      <b>{r.symbol}</b>
+                      <span className="name">{r.name}</span>
+                      <span className="num">{usd(r.price, r.price < 1 ? 4 : 2)}</span>
+                      <Chg v={r.change24h} />
+                    </button>
+                  ))}
+                </div>
+                <div className="hint">Bought with USDC on Solana through Jupiter. {kind === "stock" ? "Stocks and ETFs are xStocks: tokens that track the share price, tradable 24/7." : "Bitcoin and Ether are bought as cbBTC and Wormhole ETH. Only tokens with enough on-chain liquidity are listed."} Up to 8 assets.</div>
+              </div>
+            )}
           </div>
           <div className="field">
             <label>Cushion for dips</label>
@@ -387,15 +431,11 @@ export function Agent({ market, stocks, wallet, onConfig }: { market: any; stock
       </div>
 
       <details className="advanced">
-        <summary>Advanced: tokenized stocks, autopilot, guardrails, step-by-step execution</summary>
+        <summary>Advanced: autopilot, guardrails, step-by-step execution</summary>
         <div className="grid g2" style={{ marginTop: 12 }}>
           <div className="card">
             <h3>Settings</h3>
             <div className="row" style={{ gap: 14 }}>
-              <select defaultValue="" onChange={(e) => { addStock(e.target.value); e.target.value = ""; }}>
-                <option value="" disabled>+ Add a tokenized stock / ETF (xStocks)</option>
-                {stockRows.filter((r) => r.mint && !cfg.holdings.find((h) => h.id === r.id)).map((r) => <option key={r.id} value={r.id}>{r.symbol} · {r.name} · liquidity {compact(r.liquidityUsd)}</option>)}
-              </select>
               <label className="row small muted">Every <select value={cfg.everyDays} onChange={(e) => setCfg({ ...cfg, everyDays: +e.target.value })}>{[1, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 1 ? "day" : `${d} days`}</option>)}</select></label>
             </div>
             <div className="col" style={{ marginTop: 12 }}>
@@ -404,7 +444,7 @@ export function Agent({ market, stocks, wallet, onConfig }: { market: any; stock
               <label className="row small">Block a buy if the route price is more than <input type="number" step={0.1} min={0.1} value={(cfg.maxDeviation * 100).toFixed(1)} onChange={(e) => setCfg({ ...cfg, maxDeviation: +e.target.value / 100 })} style={{ width: 64 }} />% above CoinGecko</label>
             </div>
             <div className="note" style={{ marginTop: 12 }}>
-              Guardrails: buys pause above score {PROFILES[cfg.profile].pauseAbove} ({style.name}); a 24h drop over {DEFAULT_GUARDS.crashPct * 100}% splits the buy in two cycles; xStock orders are capped at {DEFAULT_GUARDS.maxLiqShare * 100}% of on-chain pool liquidity and skipped under {compact(DEFAULT_GUARDS.minLiquidityUsd)}; max {usd(DEFAULT_GUARDS.maxOrderUsd)} per order.
+              Guardrails: buys pause above score {PROFILES[cfg.profile].pauseAbove} ({style.name}); a 24h drop over {DEFAULT_GUARDS.crashPct * 100}% splits the buy in two cycles; orders other than BTC, ETH and SOL are capped at {DEFAULT_GUARDS.maxLiqShare * 100}% of on-chain pool liquidity and skipped under {compact(DEFAULT_GUARDS.minLiquidityUsd)}; max {usd(DEFAULT_GUARDS.maxOrderUsd)} per order.
             </div>
             {snapshot && <div className="note" style={{ marginTop: 8 }}>Demo snapshot: real buys are disabled until a CoinGecko key is set.</div>}
             <div className="row" style={{ marginTop: 12 }}>
@@ -469,6 +509,12 @@ export function Agent({ market, stocks, wallet, onConfig }: { market: any; stock
       <div style={{ marginTop: 10 }}><Attribution what="Prices and risk inputs" /> <span className="small muted">· swaps routed by Jupiter</span></div>
     </>
   );
+}
+
+/** Equal weights summing to 100% (whole percents, the remainder on the first asset). */
+function evenSplit<T extends { target: number }>(hs: T[]): T[] {
+  const each = Math.floor(100 / hs.length);
+  return hs.map((h, k) => ({ ...h, target: (k === 0 ? 100 - each * (hs.length - 1) : each) / 100 }));
 }
 
 function OrderBox({ o, done, filled, children }: { o: Plan["orders"][number]; done?: boolean; filled?: number; children?: React.ReactNode }) {

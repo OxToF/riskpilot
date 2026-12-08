@@ -4,7 +4,7 @@
 // the shape and numbers the app would have served at that moment.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { market, stocks, treasury, series } from "../lib/data.ts";
+import { market, stocks, treasury, series, cryptos } from "../lib/data.ts";
 
 const dir = new URL("../data/demo/", import.meta.url);
 mkdirSync(new URL("series/", dir), { recursive: true });
@@ -31,6 +31,11 @@ if (!only || only === "stocks" || only === "series") {
       console.log("skipped", r.id, (e as Error).message, "(re-run `npm run snapshot -- series` later)");
     }
   }
+}
+if (!only || only === "cryptos") {
+  const c = await cryptos();
+  if (c.rows.length < 5) throw new Error(`cryptos incomplete: ${c.rows.length} rows (rate limited? retry)`);
+  save("cryptos.json", c);
 }
 if (!only || only === "treasury") {
   const t = await treasury();

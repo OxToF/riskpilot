@@ -7,7 +7,7 @@ import { Institutions, Stocks, Wallet } from "@/components/Panels";
 import { Attribution, ErrorBox, Skel, useApi } from "@/components/ui";
 import { type Provider } from "@/lib/solana-client.ts";
 import { WalletModal, eagerConnect } from "@/components/WalletModal";
-import type { MarketData, StocksData, TreasuryData } from "@/lib/types.ts";
+import type { CryptosData, MarketData, StocksData, TreasuryData } from "@/lib/types.ts";
 
 const TABS = ["Market", "DCA", "Stocks", "Institutions", "Wallet"] as const;
 // Old links (#Today, #Agent, #Backtest) still land on the right tab.
@@ -19,6 +19,7 @@ export default function Home() {
   const market = useApi<MarketData>("/api/market", 120_000);
   const stocks = useApi<StocksData>("/api/stocks", 300_000);
   const treasury = useApi<TreasuryData>("/api/treasury", 600_000);
+  const cryptos = useApi<CryptosData>("/api/cryptos", 600_000);
   const snapshot = market.data?.source?.mode === "snapshot" ? market.data.source.at || market.data.updatedAt : null;
   const [provider, setProvider] = useState<Provider | null>(null);
   const [owner, setOwner] = useState<string | null>(null);
@@ -77,7 +78,7 @@ export default function Home() {
         {tab === "Market" && (market.data ? <Market m={market.data} onOpenDca={() => go("DCA")} /> : !market.error && <Loading />)}
         {tab === "DCA" && (market.data ? (
           <>
-            <Agent market={market.data} stocks={stocks.data} wallet={{ provider, owner, connect: () => setPicker(true) }} onConfig={setCfg} />
+            <Agent market={market.data} stocks={stocks.data} cryptos={cryptos.data} wallet={{ provider, owner, connect: () => setPicker(true) }} onConfig={setCfg} />
             <Backtest market={market.data} cfg={cfg} />
           </>
         ) : !market.error && <Loading />)}

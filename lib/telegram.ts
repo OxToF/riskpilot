@@ -39,7 +39,7 @@ export const HELP = [
   "/budget 200  base amount per cycle, in USDC",
   "/profile conservative | balanced | aggressive",
   "/reserve 800  dry powder the agent may deploy on dips",
-  "/assets bitcoin:50,ethereum:20,solana:30  target weights (CoinGecko ids, xStocks included)",
+  "/assets bitcoin:50,jupiter-exchange-solana:20,sp500-xstock:30  target weights by CoinGecko id: BTC, ETH, SOL, Solana tokens (JUP, BONK, JTO…) and xStocks (sp500-xstock, tesla-xstock…)",
   "/day monday  day of the weekly message",
   "/maxdev 1.5  max route deviation from CoinGecko, in %",
   "/done  I signed the last cycle: set the reserve to what it left",
