@@ -58,7 +58,7 @@ export function WalletModal({ onClose, onConnected }: { onClose: () => void; onC
             <div className="col">
               {found.map((p) => (
                 <button key={p.name} className="wallet-btn" disabled={!!busy} onClick={() => pick(p)}>
-                  <b>{p.name}</b><span className="muted small">{busy === p.name ? "Approve in your wallet…" : "Connect"}</span>
+                  <span className="row" style={{ gap: 10 }}>{p.icon && <img src={p.icon} alt="" width={24} height={24} style={{ borderRadius: 6 }} />}<b>{p.name}</b></span><span className="muted small">{busy === p.name ? "Approve in your wallet…" : "Connect"}</span>
                 </button>
               ))}
             </div>
@@ -76,7 +76,7 @@ export function WalletModal({ onClose, onConnected }: { onClose: () => void; onC
         )}
         {found.length === 0 && !mobile && (
           <>
-            <p className="muted small">No Solana wallet extension was found in this browser. Install one, then reload this page:</p>
+            <p className="muted small">No Solana wallet was found in this browser. If you have one, unlock it and reload this page. Otherwise install one:</p>
             <div className="col">
               {WALLETS.map((w) => (
                 <a key={w.name} className="wallet-btn" href={w.install} target="_blank" rel="noreferrer"><b>Install {w.name}</b><span className="muted small">↗</span></a>
@@ -94,7 +94,8 @@ export function WalletModal({ onClose, onConnected }: { onClose: () => void; onC
 
 /** Reconnects silently on load when the user already approved this site in Phantom or Solflare. */
 export async function eagerConnect(): Promise<{ p: Provider; owner: string } | null> {
-  for (const p of providers()) {
+  // Only wallets known to honour a silent connect, so no popup opens on page load.
+  for (const p of providers().filter((x) => x.name === "Phantom" || x.name === "Solflare")) {
     try {
       const r = await p.connect({ onlyIfTrusted: true });
       const pk = r?.publicKey || p.publicKey;

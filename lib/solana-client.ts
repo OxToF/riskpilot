@@ -11,6 +11,7 @@ const RPC = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.
 
 export type Provider = {
   name: string;
+  icon?: string;
   publicKey?: { toString(): string } | null;
   connect: (o?: any) => Promise<any>;
   disconnect?: () => Promise<void>;
@@ -18,14 +19,62 @@ export type Provider = {
   signAndSendTransaction?: (tx: VersionedTransaction) => Promise<{ signature: string }>;
 };
 
+// --- Wallet Standard --------------------------------------------------------
+// Most Solana wallets now announce themselves through the Wallet Standard
+// (Jupiter, OKX, MetaMask, Coinbase, Phantom, Solflare, Backpack...) instead of,
+// or as well as, a window global. Listen for them once, as early as possible.
+const standard: any[] = [];
+let listening = false;
+function listenStandard() {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  const api = Object.freeze({ register: (...ws: any[]) => { for (const w of ws) if (!standard.includes(w)) standard.push(w); return () => {}; } });
+  window.addEventListener("wallet-standard:register-wallet", (e: any) => { try { e.detail(api); } catch {} });
+  try { window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: api })); } catch {}
+}
+listenStandard();
+
+const MAINNET = "solana:mainnet";
+
+function fromStandard(w: any): Provider | null {
+  const f = w.features || {};
+  const solana = (w.chains || []).some((c: string) => c.startsWith("solana:"));
+  if (!solana || !f["standard:connect"] || !f["solana:signTransaction"]) return null;
+  let account: any = w.accounts?.[0] || null;
+  const p: Provider = {
+    name: w.name,
+    icon: w.icon,
+    get publicKey() { return account ? { toString: () => account.address } : null; },
+    async connect(o?: any) {
+      const r = await f["standard:connect"].connect(o?.onlyIfTrusted ? { silent: true } : undefined);
+      account = r?.accounts?.[0] || w.accounts?.[0] || null;
+      if (!account) throw new Error(o?.onlyIfTrusted ? "not trusted" : "The wallet shared no account");
+      return { publicKey: { toString: () => account.address } };
+    },
+    async disconnect() { await f["standard:disconnect"]?.disconnect(); account = null; },
+    async signTransaction(tx: VersionedTransaction) {
+      if (!account) throw new Error("Connect the wallet first");
+      const [out] = await f["solana:signTransaction"].signTransaction({ transaction: tx.serialize(), account, chain: MAINNET });
+      return VersionedTransaction.deserialize(out.signedTransaction);
+    },
+  };
+  return p;
+}
+
+/** Every Solana wallet on the page: Wallet Standard first, then legacy window globals not already listed. */
 export function providers(): Provider[] {
   if (typeof window === "undefined") return [];
-  const w = window as any;
+  listenStandard();
   const out: Provider[] = [];
-  const ph = w.phantom?.solana || (w.solana?.isPhantom ? w.solana : null);
-  if (ph) out.push(Object.assign(ph, { name: "Phantom" }));
-  if (w.solflare?.isSolflare) out.push(Object.assign(w.solflare, { name: "Solflare" }));
-  if (w.backpack?.solana) out.push(Object.assign(w.backpack.solana, { name: "Backpack" }));
+  for (const w of standard) {
+    const p = fromStandard(w);
+    if (p && !out.some((x) => x.name === p.name)) out.push(p);
+  }
+  const w = window as any;
+  const add = (name: string, prov: any) => { if (prov && !out.some((x) => x.name === name)) out.push(Object.assign(prov, { name })); };
+  add("Phantom", w.phantom?.solana || (w.solana?.isPhantom ? w.solana : null));
+  add("Solflare", w.solflare?.isSolflare ? w.solflare : null);
+  add("Backpack", w.backpack?.solana);
   return out;
 }
 
