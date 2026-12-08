@@ -51,7 +51,7 @@ function useStored<T>(key: string, init: T): [T, (v: T | ((p: T) => T)) => void]
   return [v, setV];
 }
 
-export function Agent({ market, stocks, wallet, onConfig }: { market: any; stocks: any; wallet: { provider: Provider | null; owner: string | null }; onConfig?: (c: AgentConfig) => void }) {
+export function Agent({ market, stocks, wallet, onConfig }: { market: any; stocks: any; wallet: { provider: Provider | null; owner: string | null; connect?: () => void }; onConfig?: (c: AgentConfig) => void }) {
   const [cfg, setCfg] = useStored<AgentConfig>("rp.agent.cfg", DEFAULT_CONFIG);
   useEffect(() => onConfig?.(cfg), [cfg, onConfig]);
   const [st, setSt] = useStored<State>("rp.agent.state", EMPTY);
@@ -329,9 +329,13 @@ export function Agent({ market, stocks, wallet, onConfig }: { market: any; stock
               <h2 className="step" style={{ marginTop: 18 }}><i>3</i>Buy</h2>
               {st.lastRun > 0 && !isDue && <div className="hint" style={{ marginTop: -6, marginBottom: 10 }}>Already done this cycle on {new Date(st.lastRun).toLocaleDateString()}. Next buy due {new Date(due).toLocaleDateString()}: you can still buy now, the schedule moves.</div>}
               <div className="row">
-                <button className="primary big" disabled={!ready || !!running || spend < 1 || !wallet.owner || snapshot} onClick={() => executeAll("live")} title={snapshot ? "Needs live CoinGecko prices" : !wallet.owner ? "Connect a wallet first" : undefined}>
-                  {running === "live" ? "Waiting for your wallet…" : `Buy ${usd(spend, 0)} with my wallet`}
-                </button>
+                {wallet.owner ? (
+                  <button className="primary big" disabled={!ready || !!running || spend < 1 || snapshot} onClick={() => executeAll("live")} title={snapshot ? "Needs live CoinGecko prices" : undefined}>
+                    {running === "live" ? "Waiting for your wallet…" : `Buy ${usd(spend, 0)} with my wallet`}
+                  </button>
+                ) : (
+                  <button className="primary big" onClick={() => wallet.connect?.()}>Connect a wallet to buy</button>
+                )}
                 <button disabled={!ready || !!running || spend < 1} onClick={() => executeAll("paper")}>{running === "paper" ? "Simulating…" : "Practice (no real money)"}</button>
               </div>
               {!wallet.owner && <div className="hint">Connect a Solana wallet (Phantom, Solflare, Backpack) to buy for real. Swaps go through Jupiter with USDC.</div>}

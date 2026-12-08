@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Market } from "@/components/Market";
 import { Agent, DEFAULT_CONFIG, type AgentConfig } from "@/components/Agent";
 import { Backtest } from "@/components/Backtest";
 import { Institutions, Stocks, Wallet } from "@/components/Panels";
 import { Attribution, ErrorBox, Skel, useApi } from "@/components/ui";
-import { connect, providers, type Provider } from "@/lib/solana-client.ts";
+import { type Provider } from "@/lib/solana-client.ts";
+import { WalletModal, eagerConnect } from "@/components/WalletModal";
 import type { MarketData, StocksData, TreasuryData } from "@/lib/types.ts";
 
 const TABS = ["Market", "DCA", "Stocks", "Institutions", "Wallet"] as const;
@@ -22,7 +23,7 @@ export default function Home() {
   const [provider, setProvider] = useState<Provider | null>(null);
   const [owner, setOwner] = useState<string | null>(null);
   const [cfg, setCfg] = useState<AgentConfig>(DEFAULT_CONFIG);
-  const [walletErr, setWalletErr] = useState<string | null>(null);
+  const [picker, setPicker] = useState(false);
   const go = (t: Tab) => {
     setTab(t);
     history.replaceState(null, "", `#${t}`);
@@ -39,21 +40,12 @@ export default function Home() {
     return () => window.removeEventListener("hashchange", read);
   }, []);
 
-  async function onConnect() {
-    setWalletErr(null);
-    const ps = providers();
-    if (!ps.length) {
-      setWalletErr("No Solana wallet found. Install Phantom, Solflare or Backpack.");
-      return;
-    }
-    try {
-      const p = ps[0];
-      setOwner(await connect(p));
-      setProvider(p);
-    } catch (e: any) {
-      setWalletErr(e.message);
-    }
-  }
+  useEffect(() => {
+    // Wallets inject after load: give them a moment, then reconnect if this site was already approved.
+    const t = setTimeout(() => eagerConnect().then((r) => { if (r) { setProvider(r.p); setOwner(r.owner); } }), 400);
+    return () => clearTimeout(t);
+  }, []);
+  const closePicker = useCallback(() => setPicker(false), []);
 
   return (
     <>
@@ -70,12 +62,12 @@ export default function Home() {
               ◎ {owner.slice(0, 4)}…{owner.slice(-4)}
             </button>
           ) : (
-            <button className="primary" onClick={onConnect}>Connect wallet</button>
+            <button className="primary" onClick={() => setPicker(true)}>Connect wallet</button>
           )}
         </div>
       </header>
+      {picker && <WalletModal onClose={closePicker} onConnected={(p, o) => { setProvider(p); setOwner(o); setPicker(false); }} />}
       <main className="wrap">
-        {walletErr && <div className="note err" style={{ marginTop: 12 }}>{walletErr}</div>}
         {snapshot && (
           <div className="note" style={{ marginTop: 12 }}>
             Demo mode: real CoinGecko data recorded on {new Date(snapshot).toLocaleString()}, served as is because no API key is configured. Jupiter quotes and wallet reads stay live. Set COINGECKO_API_KEY for live market data.
@@ -85,7 +77,7 @@ export default function Home() {
         {tab === "Market" && (market.data ? <Market m={market.data} onOpenDca={() => go("DCA")} /> : !market.error && <Loading />)}
         {tab === "DCA" && (market.data ? (
           <>
-            <Agent market={market.data} stocks={stocks.data} wallet={{ provider, owner }} onConfig={setCfg} />
+            <Agent market={market.data} stocks={stocks.data} wallet={{ provider, owner, connect: () => setPicker(true) }} onConfig={setCfg} />
             <Backtest market={market.data} cfg={cfg} />
           </>
         ) : !market.error && <Loading />)}

@@ -191,3 +191,7 @@ details.advanced[open] > summary::before { content: "▾ "; }
 .warn-t { color: var(--warn); }
 @media (max-width: 960px) { .grid.tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .tile { padding: 12px; } .tile .v { font-size: 24px; } .tile .s { font-size: 12px; } .tiles { gap: 10px; } .cta { flex-direction: column; align-items: stretch; } }
+.modal-bg { position: fixed; inset: 0; z-index: 50; background: rgba(4, 7, 12, .72); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 16px; }
+.modal { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 60px #0009; }
+.wallet-btn { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); color: var(--text); text-decoration: none; }
+.wallet-btn:hover { border-color: var(--accent2); text-decoration: none; }
