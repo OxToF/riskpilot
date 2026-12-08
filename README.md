@@ -189,11 +189,11 @@ Deploy: push to GitHub, import the repo in Vercel, set the same variables.
 
 ## Screenshots
 
-| This cycle's decision + market regime | DCA agent with reserve and Blink |
+| Market today: entry score, Fear & Greed, volume | Plain-language signals per asset |
 |---|---|
-| ![Market](docs/market.jpg) | ![Agent](docs/agent.jpg) |
-| **Does the score work? (validation)** | **xStocks liquidity & premium** |
-| ![Backtest](docs/backtest.jpg) | ![Stocks](docs/stocks.jpg) |
+| ![Market](docs/market.jpg) | ![Signals](docs/signals.jpg) |
+| **Smart DCA in three steps** | **Does it work? Same money, same fees** |
+| ![DCA](docs/dca.jpg) | ![Backtest](docs/backtest.jpg) |
 
 ## Project layout
 
