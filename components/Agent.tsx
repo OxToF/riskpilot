@@ -392,7 +392,7 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig, pendingAdd, o
                   );
                 })}
               </div>
-              <div className="hint">Hover an asset for the agent&apos;s reasoning. Every route is checked against the CoinGecko price before you sign (max {pct(cfg.maxDeviation, 1)} off).</div>
+              <div className="hint">Every route is checked against the CoinGecko price before you sign (max {pct(cfg.maxDeviation, 1)} off). The agent&apos;s reasoning per asset is in Advanced, below.</div>
 
               <h2 className="step" style={{ marginTop: 18 }}><i>3</i>Buy</h2>
               {st.lastRun > 0 && !isDue && <div className="hint" style={{ marginTop: -6, marginBottom: 10 }}>Already done this cycle on {new Date(st.lastRun).toLocaleDateString()}. Next buy due {new Date(due).toLocaleDateString()}: you can still buy now, the schedule moves.</div>}
