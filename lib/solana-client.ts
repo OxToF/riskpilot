@@ -4,6 +4,7 @@
 // CoinGecko before anything is signed.
 
 import { Connection, VersionedTransaction } from "@solana/web3.js";
+import { checkQuote, checkSwapTx } from "./txcheck.ts";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const JUP = process.env.NEXT_PUBLIC_JUPITER_API || "https://lite-api.jup.ag/swap/v1";
@@ -101,6 +102,7 @@ export async function quote(outputMint: string, decimals: number, usd: number, r
   const r = await fetch(`${JUP}/quote?inputMint=${USDC_MINT}&outputMint=${outputMint}&amount=${amount}&slippageBps=${slippageBps}&restrictIntermediateTokens=true`);
   const j = await r.json();
   if (!r.ok || j.error) throw new Error(j.error || `Jupiter ${r.status}`);
+  checkQuote(j, outputMint, amount);
   const outUnits = Number(j.outAmount) / 10 ** decimals;
   const execPrice = usd / outUnits;
   return {
@@ -131,6 +133,9 @@ export async function executeSwap(p: Provider, owner: string, q: Quote, outputMi
   const j = await r.json();
   if (!r.ok || !j.swapTransaction) throw new Error(j.error || "Jupiter could not build the swap");
   const tx = VersionedTransaction.deserialize(Uint8Array.from(atob(j.swapTransaction), (c) => c.charCodeAt(0)));
+  // Inspect what the wallet is about to sign: our wallet pays, nobody else signs, only swap programs.
+  checkQuote(q.raw, outputMint, Math.floor(q.inUsd * 1e6));
+  checkSwapTx(tx, owner);
   const conn = new Connection(RPC, "confirmed");
   let signature: string;
   if (p.signAndSendTransaction) {

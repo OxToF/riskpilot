@@ -9,6 +9,8 @@ import { USDC_MINT } from "@/lib/data.ts";
 import { dataMode, loadCryptos, loadMarket, loadStocks } from "@/lib/source.ts";
 import { cgSafe } from "@/lib/cg.ts";
 import { parseParams, planFrom, type PlanParams } from "@/lib/plan.ts";
+import { checkQuote, checkSwapTx } from "@/lib/txcheck.ts";
+import { VersionedTransaction } from "@solana/web3.js";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -94,6 +96,7 @@ export async function POST(req: Request) {
     const qr = await fetch(`${JUP}/quote?inputMint=${USDC_MINT}&outputMint=${a.mint}&amount=${amount}&slippageBps=50&restrictIntermediateTokens=true`);
     const quote = await qr.json();
     if (!qr.ok || quote.error) return fail(`no route: ${quote.error || qr.status}`, 502);
+    checkQuote(quote, a.mint, amount);
     const out = Number(quote.outAmount) / 10 ** a.decimals;
     const exec = usd / out;
     const dev = exec / ref - 1;
@@ -105,6 +108,7 @@ export async function POST(req: Request) {
     });
     const swap = await sr.json();
     if (!sr.ok || !swap.swapTransaction) return fail(swap.error || "Jupiter could not build the swap", 502);
+    checkSwapTx(VersionedTransaction.deserialize(Buffer.from(swap.swapTransaction, "base64")), account);
     return reply({
       type: "transaction",
       transaction: swap.swapTransaction,

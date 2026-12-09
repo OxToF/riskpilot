@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Attribution, Chg, ErrorBox, Skel, compact, num, pct, usd, useApi } from "./ui";
+import { Attribution, Chg, ErrorBox, Skel, compact, num, pct, usd, useApi, safeHref } from "./ui";
 
 const COIN = { bitcoin: "BTC", ethereum: "ETH", solana: "SOL" } as Record<string, string>;
 
@@ -51,7 +51,7 @@ export function Institutions({ data, error, reload }: { data: any; error: string
                   <td className="r num">{num(Math.abs(f.amount), 2)} {COIN[f.coin] || f.coin}</td>
                   <td className="r num" title={f.usdEstimated ? "Not reported: estimated at today's price" : undefined}>{f.usd ? compact(Math.abs(f.usd)) + (f.usdEstimated ? "*" : "") : "–"}</td>
                   <td className="r num">{num(f.balance, 0)}</td>
-                  <td>{f.source && <a className="small" href={f.source} target="_blank" rel="noreferrer">source</a>}</td>
+                  <td>{safeHref(f.source) && <a className="small" href={safeHref(f.source)} target="_blank" rel="noreferrer">source</a>}</td>
                 </tr>
               ))}
             </tbody>

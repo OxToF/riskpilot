@@ -177,3 +177,6 @@ export function Chart({ x, lines, height = 220, fmt = (v: number) => compact(v),
     </div>
   );
 }
+
+/** Only http(s) links from third-party data ever become an href (no javascript: or data:). */
+export const safeHref = (u: unknown): string | undefined => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : undefined);
