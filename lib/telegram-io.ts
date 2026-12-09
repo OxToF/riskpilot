@@ -12,7 +12,7 @@ export const storeKind = () => (redisUrl() && redisToken() ? "redis" : "memory")
 
 const mem = ((globalThis as any).__rpSubs ??= new Map<number, Sub>()) as Map<number, Sub>;
 
-async function redis(cmd: (string | number)[]) {
+export async function redis(cmd: (string | number)[]) {
   const r = await fetch(redisUrl(), {
     method: "POST",
     headers: { authorization: `Bearer ${redisToken()}`, "content-type": "application/json" },

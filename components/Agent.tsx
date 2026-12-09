@@ -51,7 +51,7 @@ function useStored<T>(key: string, init: T): [T, (v: T | ((p: T) => T)) => void]
   return [v, setV];
 }
 
-export function Agent({ market, stocks, cryptos, wallet, onConfig }: { market: any; stocks: any; cryptos?: any; wallet: { provider: Provider | null; owner: string | null; connect?: () => void }; onConfig?: (c: AgentConfig) => void }) {
+export function Agent({ market, stocks, cryptos, wallet, onConfig, pendingAdd, onAdded }: { market: any; stocks: any; cryptos?: any; pendingAdd?: string | null; onAdded?: () => void; wallet: { provider: Provider | null; owner: string | null; connect?: () => void }; onConfig?: (c: AgentConfig) => void }) {
   const [cfg, setCfg] = useStored<AgentConfig>("rp.agent.cfg", DEFAULT_CONFIG);
   useEffect(() => onConfig?.(cfg), [cfg, onConfig]);
   const [st, setSt] = useStored<State>("rp.agent.state", EMPTY);
@@ -134,10 +134,19 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig }: { market: a
     return { ...s, cycle: { ...c, closed: true }, reserve, journal: [`${new Date().toLocaleString()}  Cycle closed: spent ${usd(spent)}, reserve now ${usd(reserve)}.`, ...s.journal] };
   }
 
+  // The mint comes from the server's catalog at buy time; the stored config is only a fallback for BTC/ETH/SOL.
+  const listedMint = (id: string) => [...catalog.crypto, ...stockRows].find((r: any) => r.id === id);
+  function assetOf(id: string) {
+    const h = cfg.holdings.find((x) => x.id === id)!;
+    const r = listedMint(id);
+    if (!r) throw new Error(`${h.symbol} is not listed right now: remove it or reload.`);
+    return { ...h, mint: r.mint as string, decimals: r.decimals as number };
+  }
+
   async function getQuote(o: Plan["orders"][number]) {
-    const h = cfg.holdings.find((x) => x.id === o.id)!;
     const v = views.find((x) => x.id === o.id)!;
     try {
+      const h = assetOf(o.id);
       const q = await quote(h.mint, h.decimals, o.usd, v.price);
       setQuotes((x) => ({ ...x, [o.id]: q }));
       return q;
@@ -161,7 +170,7 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig }: { market: a
       let real = { inUsd: q.inUsd, outUnits: q.outUnits, execPrice: q.execPrice, deviation: q.deviation };
       if (mode === "live") {
         if (!wallet.provider || !wallet.owner) throw new Error("Connect a wallet first");
-        const h = cfg.holdings.find((x) => x.id === o.id)!;
+        const h = assetOf(o.id);
         log(`  ${o.symbol}: signed, waiting for on-chain confirmation…`);
         const ex = await executeSwap(wallet.provider, wallet.owner, q, h.mint, h.decimals);
         sig = ex.signature;
@@ -232,10 +241,24 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig }: { market: a
     if (!r?.mint || r.decimals == null || cfg.holdings.find((h) => h.id === r.id)) return;
     // Make room for the newcomer: everyone shares 100% equally, then the user adjusts.
     setCfg((c) => {
+      if (c.holdings.some((h) => h.id === r.id) || c.holdings.length >= 8) return c;
       const hs = [...c.holdings, { id: r.id, symbol: r.symbol, target: 0, mint: r.mint, decimals: r.decimals }];
       return { ...c, holdings: evenSplit(hs) };
     });
   };
+  // "+ DCA" from the home feed: add the asset once its catalog entry is loaded, then show the plan.
+  const [flash, setFlash] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pendingAdd) return;
+    const r = [...catalog.crypto, ...catalog.stock].find((x: any) => x.id === pendingAdd);
+    if (!r) return;
+    if (!cfg.holdings.find((h) => h.id === r.id)) {
+      if (cfg.holdings.length >= 8) setFlash(`Your plan already has 8 assets: remove one to add ${r.symbol}.`);
+      else { addAsset(r); setFlash(`${r.symbol} added to your plan. Adjust the split below.`); }
+    } else setFlash(`${r.symbol} is already in your plan.`);
+    onAdded?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAdd, catalog]);
   const removeAsset = (i: number) => setCfg((c) => ({ ...c, holdings: c.holdings.filter((_, k) => k !== i) }));
   const held_ = new Set(cfg.holdings.map((h) => h.id));
   const query = q.trim().toLowerCase();
@@ -304,6 +327,7 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig }: { market: a
               ))}
               {cfg.holdings.length < 8 && <button className={`ghost small add-asset ${picking ? "on" : ""}`} onClick={() => setPicking(!picking)}>{picking ? "Done" : "+ Add an asset"}</button>}
             </div>
+            {flash && <div className="hint up">{flash}</div>}
             {Math.abs(totalTarget - 1) > 0.001 && <div className="hint warn">The split adds up to {(totalTarget * 100).toFixed(0)}%, so the base buy is {usd(cfg.budget * totalTarget)}. <button className="link" onClick={() => setCfg((c) => ({ ...c, holdings: evenSplit(c.holdings) }))}>Split evenly</button></div>}
             {picking && (
               <div className="picker">

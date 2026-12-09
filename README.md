@@ -21,7 +21,8 @@ five different places. RiskPilot puts it in one screen and turns it into a buy s
 
 | Tab | What you get |
 |---|---|
-| **Market** | The market at a glance. **Mood:** the RiskPilot entry score (0–100), the crypto **Fear & Greed** index with yesterday / last week / last month, total market cap and **24h volume**, BTC dominance and the stablecoin share. **One card per asset** (BTC, ETH, SOL) with a 6-month chart, its **EMA 50 and EMA 200**, and signals in plain words: trend (**EMA 50/200 cross**), **RSI 14**, **volume vs its 30-day average**, drop from the 1-year high, perp **funding**, **options put/call ratio** and **implied volatility**. "How the score is built" opens the five score components, VaR, max drawdown and funding per venue. Below: the **latest headlines**, filterable by BTC, ETH or SOL. |
+| **Home** | **Solana today**, for everyone: SOL price, 30-day sparkline and its score in plain words ("SOL is on sale"), Fear & Greed, a daily **community vibe check** (bullish or bearish on SOL, one vote per device), **trending tokens on Solana** (CoinGecko on-chain trending pools, without tokens under $5M, $250k of liquidity or 3 days of age), a **memecoin board** with the meme mood of the day, **ecosystem movers** above $50M, **stocks on Solana** that moved, and Solana headlines. Every buyable asset has a **＋ DCA** button that adds it to the plan. |
+| **Markets** | The deep data. **Mood:** the RiskPilot entry score (0–100), the crypto **Fear & Greed** index with yesterday / last week / last month, total market cap and **24h volume**, BTC dominance and the stablecoin share. **One card per asset** (BTC, ETH, SOL) with a 6-month chart, its **EMA 50 and EMA 200**, and signals in plain words: trend (**EMA 50/200 cross**), **RSI 14**, **volume vs its 30-day average**, drop from the 1-year high, perp **funding**, **options put/call ratio** and **implied volatility**. "How the score is built" opens the five score components, VaR, max drawdown and funding per venue. Then **US spot ETF flows** for BTC, ETH and SOL (daily net flow, streak, 5 and 30 days, assets held) and the **latest headlines**, filterable by BTC, ETH or SOL. |
 | **DCA** | Three steps. **1. Your plan:** amount, frequency, style (Careful 0.5×–1.5×, Balanced 0.25×–2×, Bold 0×–3×), split between assets, and a **cushion** for dips (money the agent may spend when prices are low; what it does not spend goes back to it). **2. This week's buy:** the amount, how it compares with your usual amount and why, per asset. **3. Buy:** one click to buy with your wallet (each route checked against CoinGecko, signed by you, recorded only after on-chain confirmation) or to practise with no real money at real Jupiter prices. The result of each order shows under it. Also: sign from a phone through the **Blink**, or get the cycle on **Telegram**. **Advanced** holds tokenized stocks, autopilot, wallet rebalancing, guardrails and step-by-step execution with the full journal. **Does it work?** replays the same agent on CoinGecko history against a plain DCA with the same money and the same fees, and checks what followed each score band. |
 | **Institutions** | Bitcoin, Ether and Solana corporate and government treasuries: holdings, % of supply, unrealised P&L, the share of holders below their cost basis, the latest on-record buys and sells with sources, and 30-day net flow. |
 | **Stocks** | xStocks (tokenized stocks and ETFs on Solana): price, 24h/7d change, volume, **on-chain pool liquidity**, **premium vs the cross-issuer tokenized price** and an execution-risk flag. Any of them can be added to the agent. |
@@ -92,6 +93,8 @@ metric in the snapshot can be recomputed from its raw series.
 | `/entities/list` · `/public_treasury/{entity}/transaction_history` | Latest institutional buys and sells, and 30-day net flow |
 | `/rwas/markets` | Cross-issuer tokenized reference price, used to compute the xStock premium |
 | `/coins/list?include_platform=true` | Maps a CoinGecko coin to its Solana mint, and back |
+| `/coins/markets?category=solana-meme-coins` · `category=solana-ecosystem` | Home: memecoin board and ecosystem movers |
+| `/onchain/networks/solana/trending_pools` | Home: trending tokens on Solana |
 | `/onchain/networks/solana/tokens/multi/{mints}` | On-chain price, pool liquidity (reserve), decimals and volume of Solana tokens, for the wallet and xStocks |
 
 Data is attributed to CoinGecko on every panel that shows it.
@@ -139,6 +142,16 @@ curl -X POST localhost:3210/api/telegram/webhook -H 'content-type: application/j
   -d '{"message":{"chat":{"id":1},"text":"/start"}}'
 ```
 
+## Safety of what you sign
+
+RiskPilot never holds keys or funds. Before any wallet is asked to sign, the web app and the Blink both check (`lib/txcheck.ts`, unit-tested and run against real Jupiter swaps):
+
+- the quote spends **USDC**, buys **the token of your plan** (its mint is taken from the server catalog, never from stored settings) for **exactly the planned amount**;
+- the transaction is **paid by your wallet**, needs **no other signer**, and calls **only** Jupiter, the token programs, associated token accounts, compute budget and the system program;
+- the route price is within your limit of the CoinGecko price.
+
+The site sends anti-framing, no-sniff, referrer and permissions headers, renders only `http(s)` links from third-party data, and serves price history only for listed assets.
+
 ## How Solana is used
 
 - **Wallet:** Phantom, Solflare and Backpack connect through their injected providers.
@@ -169,6 +182,7 @@ npm run snapshot             # re-record the demo snapshot (uses your key if set
 | `NEXT_PUBLIC_JUPITER_API` | Optional. Defaults to `https://lite-api.jup.ag/swap/v1`. |
 | `TELEGRAM_BOT_TOKEN` | Optional: the Telegram bot (see above). Without it the bot only logs. |
 | `TELEGRAM_WEBHOOK_SECRET` | Required with the bot: Telegram sends it on every update, other callers are refused. |
+| `SOSOVALUE_API_KEY` | Optional: US spot ETF flows in Markets (SoSoValue, CoinGecko has no ETF flow data). Without it the section says it is not connected. |
 | `CRON_SECRET` | Protects `/api/telegram/cron` and `/api/telegram/setup`. Vercel Cron sends it automatically. |
 | `APP_URL` | Public https URL used in the bot's Blink links. On Vercel it defaults to the production domain. |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Redis REST store for subscribers (Upstash names `UPSTASH_REDIS_REST_*` also work). |

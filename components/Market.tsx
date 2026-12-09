@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { band, signals, type Tone } from "@/lib/indicators.ts";
 import type { MarketAsset, MarketData } from "@/lib/types.ts";
-import { Attribution, Chart, Chg, Gauge, compact, pct, usd, useApi } from "./ui";
+import { Attribution, Chart, Chg, Gauge, compact, pct, usd, useApi, safeHref } from "./ui";
 
 type Sentiment = {
   fearGreed: null | { value: number; label: string; yesterday: number | null; weekAgo: number | null; monthAgo: number | null; history: { t: number; v: number }[] };
@@ -23,8 +23,8 @@ export function Market({ m, onOpenDca }: { m: MarketData; onOpenDca: () => void 
   return (
     <>
       <div className="page-head">
-        <h1>Market today</h1>
-        <p>Is it a good moment to buy crypto? The scores below summarise trend, momentum, sentiment and leverage for Bitcoin, Ether and Solana.</p>
+        <h1>Markets in depth</h1>
+        <p>For the data-minded: trend, momentum, sentiment, leverage, options and ETF flows for Bitcoin, Ether and Solana.</p>
       </div>
 
       <div className="grid g4 tiles">
@@ -81,6 +81,7 @@ export function Market({ m, onOpenDca }: { m: MarketData; onOpenDca: () => void 
         <Attribution what="Prices, volumes and funding" />
       </div>
 
+      <EtfFlows />
       <NewsFeed />
     </>
   );
@@ -214,27 +215,59 @@ function ago(t: number) {
   return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 }
 
-function NewsFeed() {
+export function NewsFeed({ initial = "All", title = "Latest news" }: { initial?: string; title?: string }) {
   const n = useApi<News>("/api/news", 600_000);
-  const [f, setF] = useState<string>("All");
+  const [f, setF] = useState<string>(initial);
   const items = (n.data?.items || []).filter((i) => f === "All" || i.assets.includes(f));
   return (
     <div className="card" style={{ marginTop: 22 }}>
       <div className="row between">
-        <h2 style={{ margin: 0 }}>Latest news</h2>
+        <h2 style={{ margin: 0 }}>{title}</h2>
         <div className="seg">{["All", "BTC", "ETH", "SOL"].map((k) => <button key={k} className={f === k ? "on" : ""} onClick={() => setF(k)}>{k}</button>)}</div>
       </div>
       {!n.data && <p className="muted">{n.error ? "News unavailable right now." : "Loading headlines…"}</p>}
       <ul className="news">
         {items.slice(0, 14).map((i) => (
           <li key={i.link}>
-            <a href={i.link} target="_blank" rel="noreferrer">{i.title}</a>
+            <a href={safeHref(i.link)} target="_blank" rel="noreferrer">{i.title}</a>
             <span className="small muted">{i.source} · {ago(i.t)}{i.assets.map((s) => <span key={s} className="chip neutral" style={{ marginLeft: 6 }}>{s}</span>)}</span>
           </li>
         ))}
         {n.data && !items.length && <li className="muted">No recent headline about {f}.</li>}
       </ul>
       {n.data && <div className="small muted">Headlines from {n.data.sources.join(", ")}, linked to the original articles.</div>}
+    </div>
+  );
+}
+
+type Etf = { configured: boolean; assets: Record<string, null | { last: { date: string; netInflow: number; netAssets: number; cumNetInflow: number }; week: number; month: number; streak: number; days: { date: string; netInflow: number }[] }> };
+
+/** US spot ETF flows: who is buying through Wall Street, day by day. */
+function EtfFlows() {
+  const e = useApi<Etf>("/api/etf", 1_800_000);
+  if (!e.data) return null;
+  const list = Object.entries(e.data.assets).filter(([, v]) => v);
+  return (
+    <div className="card" style={{ marginTop: 22 }}>
+      <h2 style={{ margin: 0 }}>US spot ETF flows</h2>
+      <p className="muted small" style={{ margin: "4px 0 12px" }}>Money entering or leaving the Bitcoin, Ether and Solana ETFs each trading day. Big inflow streaks mean institutions are buying.</p>
+      {!e.data.configured ? <p className="muted">ETF flows are not connected on this deployment yet.</p> : !list.length ? <p className="muted">ETF data unavailable right now.</p> : (
+        <div className="grid g3">
+          {list.map(([sym, v]) => {
+            const max = Math.max(...v!.days.map((d) => Math.abs(d.netInflow)), 1);
+            return (
+              <div key={sym} className="tile">
+                <div className="k">{sym} ETFs · {v!.last.date}</div>
+                <div className={`v ${v!.last.netInflow >= 0 ? "up" : "down"}`}>{v!.last.netInflow >= 0 ? "+" : ""}{compact(v!.last.netInflow)}</div>
+                <div className="s">{v!.streak} day{v!.streak > 1 ? "s" : ""} of {v!.last.netInflow >= 0 ? "inflows" : "outflows"} in a row · 5 days {v!.week >= 0 ? "+" : ""}{compact(v!.week)} · 30 days {v!.month >= 0 ? "+" : ""}{compact(v!.month)}</div>
+                <div className="flows">{v!.days.slice(-30).map((d) => <i key={d.date} title={`${d.date}: ${compact(d.netInflow)}`} className={d.netInflow >= 0 ? "in" : "out"} style={{ height: `${Math.max(4, (Math.abs(d.netInflow) / max) * 100)}%` }} />)}</div>
+                <div className="s">Assets held {compact(v!.last.netAssets)} · since launch {compact(v!.last.cumNetInflow)}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="small muted" style={{ marginTop: 8 }}>ETF flows: <a href="https://sosovalue.com" target="_blank" rel="noreferrer">SoSoValue</a> (CoinGecko has no ETF flow data).</div>
     </div>
   );
 }

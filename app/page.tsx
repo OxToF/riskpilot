@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Market } from "@/components/Market";
+import { Home as SolanaHome } from "@/components/Home";
 import { Agent, DEFAULT_CONFIG, type AgentConfig } from "@/components/Agent";
 import { Backtest } from "@/components/Backtest";
 import { Institutions, Stocks, Wallet } from "@/components/Panels";
@@ -9,13 +10,14 @@ import { type Provider } from "@/lib/solana-client.ts";
 import { WalletModal, eagerConnect } from "@/components/WalletModal";
 import type { CryptosData, MarketData, StocksData, TreasuryData } from "@/lib/types.ts";
 
-const TABS = ["Market", "DCA", "Stocks", "Institutions", "Wallet"] as const;
+const TABS = ["Home", "DCA", "Markets", "Stocks", "Institutions", "Wallet"] as const;
 // Old links (#Today, #Agent, #Backtest) still land on the right tab.
-const LEGACY: Record<string, Tab> = { Today: "Market", Agent: "DCA", agent: "DCA", Backtest: "DCA" };
+const LEGACY: Record<string, Tab> = { Today: "Home", Market: "Markets", Agent: "DCA", agent: "DCA", Backtest: "DCA" };
 type Tab = (typeof TABS)[number];
 
 export default function Home() {
-  const [tab, setTab] = useState<Tab>("Market");
+  const [tab, setTab] = useState<Tab>("Home");
+  const [pendingAdd, setPendingAdd] = useState<string | null>(null);
   const market = useApi<MarketData>("/api/market", 120_000);
   const stocks = useApi<StocksData>("/api/stocks", 300_000);
   const treasury = useApi<TreasuryData>("/api/treasury", 600_000);
@@ -25,6 +27,8 @@ export default function Home() {
   const [owner, setOwner] = useState<string | null>(null);
   const [cfg, setCfg] = useState<AgentConfig>(DEFAULT_CONFIG);
   const [picker, setPicker] = useState(false);
+  // Everything the DCA can buy, so the home feed only offers "+ DCA" where a buy is possible.
+  const buyable = new Set<string>([...(market.data?.assets || []).map((a: any) => a.id), ...((cryptos.data?.rows || []) as any[]).map((r) => r.id), ...((stocks.data?.rows || []) as any[]).filter((r) => r.mint && r.decimals != null && (r.liquidityUsd ?? 0) >= 250_000).map((r) => r.id)]);
   const go = (t: Tab) => {
     setTab(t);
     history.replaceState(null, "", `#${t}`);
@@ -75,10 +79,11 @@ export default function Home() {
           </div>
         )}
         {market.error && !market.data && <div style={{ marginTop: 20 }}><ErrorBox error={market.error} retry={market.reload} /></div>}
-        {tab === "Market" && (market.data ? <Market m={market.data} onOpenDca={() => go("DCA")} /> : !market.error && <Loading />)}
+        {tab === "Home" && (market.data ? <SolanaHome m={market.data} stocks={stocks.data} buyable={buyable} onDca={(id) => { if (id) setPendingAdd(id); go("DCA"); window.scrollTo(0, 0); }} /> : !market.error && <Loading />)}
+        {tab === "Markets" && (market.data ? <Market m={market.data} onOpenDca={() => go("DCA")} /> : !market.error && <Loading />)}
         {tab === "DCA" && (market.data ? (
           <>
-            <Agent market={market.data} stocks={stocks.data} cryptos={cryptos.data} wallet={{ provider, owner, connect: () => setPicker(true) }} onConfig={setCfg} />
+            <Agent market={market.data} stocks={stocks.data} cryptos={cryptos.data} pendingAdd={pendingAdd} onAdded={() => setPendingAdd(null)} wallet={{ provider, owner, connect: () => setPicker(true) }} onConfig={setCfg} />
             <Backtest market={market.data} cfg={cfg} />
           </>
         ) : !market.error && <Loading />)}
