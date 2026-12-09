@@ -8,6 +8,7 @@ import { Institutions, Stocks, Wallet } from "@/components/Panels";
 import { Attribution, ErrorBox, Skel, useApi } from "@/components/ui";
 import { type Provider } from "@/lib/solana-client.ts";
 import { WalletModal, eagerConnect } from "@/components/WalletModal";
+import { registerMobileWallet } from "@/lib/solana-client.ts";
 import type { CryptosData, MarketData, StocksData, TreasuryData } from "@/lib/types.ts";
 
 const TABS = ["Home", "DCA", "Markets", "Stocks", "Institutions", "Wallet"] as const;
@@ -43,6 +44,10 @@ export default function Home() {
     read();
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
+  }, []);
+
+  useEffect(() => {
+    registerMobileWallet().catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -91,7 +96,7 @@ export default function Home() {
         {tab === "Stocks" && <Stocks data={stocks.data} error={stocks.error} reload={stocks.reload} />}
         {tab === "Wallet" && <Wallet owner={owner} />}
         <footer className="row between">
-          <span>RiskPilot is a risk tool, not financial advice. Non-custodial: every live trade is signed in your own wallet. Swaps routed by Jupiter on Solana.</span>
+          <span>RiskPilot is a risk tool, not financial advice. Non-custodial: every live trade is signed in your own wallet. Swaps routed by Jupiter on Solana. <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span>
           <Attribution what="Market data" />
         </footer>
       </main>

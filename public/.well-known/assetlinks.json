@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.oxtof.riskpilot",
+      "sha256_cert_fingerprints": ["B5:92:2D:35:46:CB:12:25:83:55:B1:94:B0:44:DC:74:02:76:02:5A:E5:6D:19:A5:11:D1:24:97:D3:05:4A:3D"]
+    }
+  }
+]

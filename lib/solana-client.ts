@@ -37,6 +37,29 @@ listenStandard();
 
 const MAINNET = "solana:mainnet";
 
+/**
+ * Mobile Wallet Adapter: on Android (Chrome and the Solana dApp Store app) it
+ * registers as a Wallet Standard wallet that hands the signature to the phone's
+ * wallet app (Seed Vault on Seeker, Phantom, Solflare...). A no-op on desktop
+ * and inside wallet in-app browsers. Loaded lazily so desktop never pays for it.
+ */
+let mwa = false;
+export async function registerMobileWallet() {
+  if (mwa || typeof window === "undefined" || !/Android/i.test(navigator.userAgent)) return;
+  mwa = true;
+  const m = await import("@solana-mobile/wallet-standard-mobile");
+  m.registerMwa({
+    appIdentity: { name: "RiskPilot", uri: window.location.origin, icon: "icon-192.png" },
+    authorizationCache: m.createDefaultAuthorizationCache(),
+    chains: [MAINNET],
+    chainSelector: m.createDefaultChainSelector(),
+    onWalletNotFound: m.createDefaultWalletNotFoundHandler(),
+  });
+}
+
+/** True inside the Solana dApp Store app (the Web Shell adds this to the user agent). */
+export const isWebShell = () => typeof navigator !== "undefined" && /Solana Mobile Web Shell/i.test(navigator.userAgent);
+
 function fromStandard(w: any): Provider | null {
   const f = w.features || {};
   const solana = (w.chains || []).some((c: string) => c.startsWith("solana:"));

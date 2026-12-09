@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { connect, providers, type Provider } from "@/lib/solana-client.ts";
+import { connect, isWebShell, providers, registerMobileWallet, type Provider } from "@/lib/solana-client.ts";
 
 const WALLETS = [
   { name: "Phantom", install: "https://phantom.com/download", browse: (u: string, r: string) => `https://phantom.app/ul/browse/${encodeURIComponent(u)}?ref=${encodeURIComponent(r)}` },
@@ -22,6 +22,7 @@ export function WalletModal({ onClose, onConnected }: { onClose: () => void; onC
   const mobile = isMobile();
 
   useEffect(() => {
+    registerMobileWallet().then(() => setFound(providers())).catch(() => {});
     setFound(providers());
     // Some extensions inject a moment after the page loads.
     const t = setTimeout(() => setFound(providers()), 600);
@@ -58,15 +59,15 @@ export function WalletModal({ onClose, onConnected }: { onClose: () => void; onC
             <div className="col">
               {found.map((p) => (
                 <button key={p.name} className="wallet-btn" disabled={!!busy} onClick={() => pick(p)}>
-                  <span className="row" style={{ gap: 10 }}>{p.icon && <img src={p.icon} alt="" width={24} height={24} style={{ borderRadius: 6 }} />}<b>{p.name}</b></span><span className="muted small">{busy === p.name ? "Approve in your wallet…" : "Connect"}</span>
+                  <span className="row" style={{ gap: 10 }}>{p.icon && <img src={p.icon} alt="" width={24} height={24} style={{ borderRadius: 6 }} />}<b>{p.name === "Mobile Wallet Adapter" ? "Wallet on this phone" : p.name}</b></span><span className="muted small">{busy === p.name ? "Approve in your wallet…" : "Connect"}</span>
                 </button>
               ))}
             </div>
           </>
         )}
-        {found.length === 0 && mobile && (
+        {mobile && !isWebShell() && !found.some((p) => p.name !== "Mobile Wallet Adapter") && (
           <>
-            <p className="muted small">A phone browser cannot see your wallet. Open RiskPilot inside your wallet app instead: it connects in one tap.</p>
+            <p className="muted small">{found.length ? "Or open RiskPilot inside your wallet app:" : "A phone browser cannot see your wallet. Open RiskPilot inside your wallet app instead: it connects in one tap."}</p>
             <div className="col">
               {WALLETS.map((w) => (
                 <a key={w.name} className="wallet-btn" href={w.browse(here, origin)}><b>Open in {w.name}</b><span className="muted small">↗</span></a>

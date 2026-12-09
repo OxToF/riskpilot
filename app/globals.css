@@ -244,3 +244,5 @@ a.btn { display: inline-block; padding: 8px 14px; border-radius: 9px; border: 1p
 }
 button.tiny { white-space: nowrap; }
 @media (max-width: 760px) { .feed .coin .name { display: none; } .feed li { grid-template-columns: minmax(0, 1fr) auto 58px auto; } }
+.legal { max-width: 760px; padding-bottom: 40px; line-height: 1.6; }
+.legal h2 { font-size: 18px; margin-top: 26px; }
