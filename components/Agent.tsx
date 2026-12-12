@@ -302,7 +302,7 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig, pendingAdd, o
             <label>Amount each time</label>
             <div className="row">
               <span className="input-usd"><input type="number" min={1} value={cfg.budget} onChange={(e) => setCfg({ ...cfg, budget: Math.max(1, +e.target.value) })} /> USDC</span>
-              <div className="seg">{[[7, "Every week"], [14, "Every 2 weeks"], [30, "Every month"]].map(([d, l]) => <button key={d} className={cfg.everyDays === d ? "on" : ""} onClick={() => setCfg({ ...cfg, everyDays: d as number })}>{l}</button>)}</div>
+              <div className="seg">{[[1, "Every day"], [7, "Every week"], [14, "Every 2 weeks"], [30, "Every month"]].map(([d, l]) => <button key={d} className={cfg.everyDays === d ? "on" : ""} onClick={() => setCfg({ ...cfg, everyDays: d as number })}>{l}</button>)}</div>
             </div>
           </div>
           <div className="field">
@@ -365,7 +365,7 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig, pendingAdd, o
         </div>
 
         <div className="card decision">
-          <h2 className="step"><i>2</i>This {cfg.everyDays === 7 ? "week" : "cycle"}&apos;s buy</h2>
+          <h2 className="step"><i>2</i>{cfg.everyDays === 1 ? "Today" : cfg.everyDays === 7 ? "This week" : "This cycle"}&apos;s buy</h2>
           {!preview ? <p className="muted">Scoring assets…</p> : (
             <>
               <div className="amount">{usd(spend, 0)}</div>
@@ -415,7 +415,7 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig, pendingAdd, o
                 {" · "}
                 <button className="link" onClick={() => navigator.clipboard.writeText(blinkUrl)}>copy the Blink link</button>
                 {" · "}
-                <a href="https://t.me/Coingcko_Risk_Pilotbot" target="_blank" rel="noreferrer">weekly reminder on Telegram ↗</a>
+                <a href="https://t.me/Coingcko_Risk_Pilotbot" target="_blank" rel="noreferrer">{cfg.everyDays === 1 ? "reminder on Telegram (weekly)" : "weekly reminder on Telegram"} ↗</a>
               </div>
             </>
           )}
