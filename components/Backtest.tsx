@@ -1,4 +1,5 @@
 "use client";
+import { feeBps as platformFeeBps } from "@/lib/txcheck.ts";
 import { useEffect, useMemo, useState } from "react";
 import { backtest, PROFILES, type Profile } from "@/lib/agent.ts";
 import { validateScore } from "@/lib/validation.ts";
@@ -10,7 +11,8 @@ export function Backtest({ market, cfg }: { market: any; cfg: AgentConfig }) {
   const [everyDays, setEvery] = useState(cfg.everyDays);
   const [profile, setProfile] = useState<Profile>(cfg.profile);
   const [seedCycles, setSeedCycles] = useState(8);
-  const [feeBps, setFeeBps] = useState(20);
+  // Network and route cost (about 20 bps) plus RiskPilot's own fee when it is on.
+  const [feeBps, setFeeBps] = useState(20 + platformFeeBps());
   useEffect(() => setEvery(cfg.everyDays), [cfg.everyDays]);
   useEffect(() => setProfile(cfg.profile), [cfg.profile]);
 

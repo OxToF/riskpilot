@@ -5,11 +5,10 @@
 // Spec: https://solana.com/docs/advanced/actions
 
 import { PROFILES } from "@/lib/agent.ts";
-import { USDC_MINT } from "@/lib/data.ts";
 import { dataMode, loadCryptos, loadMarket, loadStocks } from "@/lib/source.ts";
 import { cgSafe } from "@/lib/cg.ts";
 import { parseParams, planFrom, type PlanParams } from "@/lib/plan.ts";
-import { checkQuote, checkSwapTx } from "@/lib/txcheck.ts";
+import { checkQuote, checkSwapTx, feeBps, feeSwapFields, outBeforeFee, quoteQuery } from "@/lib/txcheck.ts";
 import { VersionedTransaction } from "@solana/web3.js";
 
 export const dynamic = "force-dynamic";
@@ -56,7 +55,7 @@ export async function GET(req: Request) {
       type: "action",
       icon: new URL("/blink.svg", url.origin).toString(),
       title: `RiskPilot DCA: $${plan.spend.toFixed(2)} this cycle`,
-      description: `${lines.join(" · ")}. Sized from CoinGecko market risk (${PROFILES[p.profile].label}). Each route is checked against the CoinGecko price before you sign.${source?.mode === "snapshot" ? " Demo data snapshot." : ""}`,
+      description: `${lines.join(" · ")}. Sized from CoinGecko market risk (${PROFILES[p.profile].label}). Each route is checked against the CoinGecko price before you sign.${feeBps() ? ` RiskPilot fee: ${(feeBps() / 100).toFixed(2)}% per buy, in USDC.` : ""}${source?.mode === "snapshot" ? " Demo data snapshot." : ""}`,
       label: "Buy",
       disabled: actions.length === 0,
       ...(actions.length === 0 ? { error: { message: "Risk is above the pause line: no buy this cycle." } } : {}),
@@ -93,18 +92,18 @@ export async function POST(req: Request) {
       ref = live[a.h.id].usd;
     }
     const amount = Math.floor(usd * 1e6);
-    const qr = await fetch(`${JUP}/quote?inputMint=${USDC_MINT}&outputMint=${a.mint}&amount=${amount}&slippageBps=50&restrictIntermediateTokens=true`);
+    const qr = await fetch(`${JUP}/quote?${quoteQuery(a.mint, amount)}`);
     const quote = await qr.json();
     if (!qr.ok || quote.error) return fail(`no route: ${quote.error || qr.status}`, 502);
     checkQuote(quote, a.mint, amount);
     const out = Number(quote.outAmount) / 10 ** a.decimals;
-    const exec = usd / out;
+    const exec = usd / (outBeforeFee(quote) / 10 ** a.decimals);
     const dev = exec / ref - 1;
     if (dev > p.maxDev) return fail(`Blocked: route price $${exec.toFixed(2)} is ${(dev * 100).toFixed(2)}% above CoinGecko $${ref}.`, 422);
     const sr = await fetch(`${JUP}/swap`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ quoteResponse: quote, userPublicKey: account, dynamicComputeUnitLimit: true, prioritizationFeeLamports: "auto" }),
+      body: JSON.stringify({ quoteResponse: quote, userPublicKey: account, dynamicComputeUnitLimit: true, prioritizationFeeLamports: "auto", ...feeSwapFields() }),
     });
     const swap = await sr.json();
     if (!sr.ok || !swap.swapTransaction) return fail(swap.error || "Jupiter could not build the swap", 502);
@@ -112,7 +111,7 @@ export async function POST(req: Request) {
     return reply({
       type: "transaction",
       transaction: swap.swapTransaction,
-      message: `Buying ${out.toFixed(6)} ${a.h.symbol} for $${usd.toFixed(2)} USDC at $${exec.toFixed(2)} (CoinGecko $${ref}, ${(dev * 100).toFixed(2)}%).`,
+      message: `Buying ${out.toFixed(6)} ${a.h.symbol} for $${usd.toFixed(2)} USDC at $${exec.toFixed(2)} (CoinGecko $${ref}, ${(dev * 100).toFixed(2)}%)${feeBps() ? `, RiskPilot fee ${(feeBps() / 100).toFixed(2)}% included` : ""}.`,
     });
   } catch (e: any) {
     return fail(e.message || "error", 502);

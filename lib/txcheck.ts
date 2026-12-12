@@ -5,6 +5,14 @@
 
 export const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
+/**
+ * RiskPilot's fee on each buy, taken by Jupiter in USDC inside the swap and sent
+ * to the USDC token account below. With no account configured the fee is off.
+ */
+export const PLATFORM_FEE_BPS = 25;
+export const FEE_ACCOUNT = process.env.NEXT_PUBLIC_RISKPILOT_FEE_ACCOUNT || "";
+export const feeBps = () => (FEE_ACCOUNT ? PLATFORM_FEE_BPS : 0);
+
 /** The only programs a USDC -> token swap built by Jupiter may call. */
 export const ALLOWED_PROGRAMS = new Set([
   "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4", // Jupiter aggregator v6
@@ -15,13 +23,26 @@ export const ALLOWED_PROGRAMS = new Set([
   "11111111111111111111111111111111", // system program (wrapping / unwrapping SOL)
 ]);
 
-/** Throws unless the quote is USDC -> outputMint for exactly `amount` base units. */
-export function checkQuote(q: any, outputMint: string, amount: number) {
+/** Throws unless the quote is USDC -> outputMint for exactly `amount` base units, with exactly our fee. */
+export function checkQuote(q: any, outputMint: string, amount: number, expectedFeeBps = feeBps()) {
   if (q?.inputMint !== USDC) throw new Error("Refused: the route does not spend USDC.");
   if (q?.outputMint !== outputMint) throw new Error("Refused: the route buys a different token than the one in your plan.");
   if (String(q?.inAmount) !== String(amount)) throw new Error("Refused: the route spends a different amount than the plan.");
   if (q?.swapMode && q.swapMode !== "ExactIn") throw new Error("Refused: unexpected swap mode.");
+  if (Number(q?.platformFee?.feeBps ?? 0) !== expectedFeeBps) throw new Error("Refused: the route charges a different fee than RiskPilot's.");
 }
+
+/** Quote query string for a USDC -> outputMint buy, with RiskPilot's fee when it is on. */
+export function quoteQuery(outputMint: string, amount: number, slippageBps = 50) {
+  const fee = feeBps();
+  return `inputMint=${USDC}&outputMint=${outputMint}&amount=${amount}&slippageBps=${slippageBps}&restrictIntermediateTokens=true${fee ? `&platformFeeBps=${fee}` : ""}`;
+}
+
+/** Fields to add to Jupiter's /swap body so the fee goes to RiskPilot's USDC account. */
+export const feeSwapFields = () => (FEE_ACCOUNT ? { feeAccount: FEE_ACCOUNT } : {});
+
+/** Tokens received before RiskPilot's fee, so the route-vs-CoinGecko check measures the route alone. */
+export const outBeforeFee = (q: any) => Number(q.outAmount) + Number(q?.platformFee?.amount ?? 0);
 
 /** Minimal shape of a VersionedTransaction message, so this file needs no web3 import. */
 export type TxLike = {
@@ -37,8 +58,10 @@ export type TxLike = {
  * calls the allow-listed programs. Program ids cannot come from address lookup
  * tables, so checking the static keys covers every instruction.
  */
-export function checkSwapTx(tx: TxLike, owner: string) {
+export function checkSwapTx(tx: TxLike, owner: string, feeAccount = FEE_ACCOUNT) {
   const keys = tx.message.staticAccountKeys.map((k) => k.toBase58());
+  // The fee must land in RiskPilot's account, not in one swapped in by the route builder.
+  if (feeAccount && !keys.includes(feeAccount)) throw new Error("Refused: the fee does not go to RiskPilot's account.");
   if (keys[0] !== owner) throw new Error("Refused: the transaction is not paid by your wallet.");
   if (tx.message.header.numRequiredSignatures !== 1) throw new Error("Refused: the transaction asks for another signer.");
   for (const ix of tx.message.compiledInstructions) {

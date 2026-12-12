@@ -4,7 +4,7 @@
 // CoinGecko before anything is signed.
 
 import { Connection, VersionedTransaction } from "@solana/web3.js";
-import { checkQuote, checkSwapTx } from "./txcheck.ts";
+import { checkQuote, checkSwapTx, feeSwapFields, outBeforeFee, quoteQuery } from "./txcheck.ts";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const JUP = process.env.NEXT_PUBLIC_JUPITER_API || "https://lite-api.jup.ag/swap/v1";
@@ -122,12 +122,13 @@ export type Quote = {
 
 export async function quote(outputMint: string, decimals: number, usd: number, refPrice: number, slippageBps = 50): Promise<Quote> {
   const amount = Math.floor(usd * 1e6);
-  const r = await fetch(`${JUP}/quote?inputMint=${USDC_MINT}&outputMint=${outputMint}&amount=${amount}&slippageBps=${slippageBps}&restrictIntermediateTokens=true`);
+  const r = await fetch(`${JUP}/quote?${quoteQuery(outputMint, amount, slippageBps)}`);
   const j = await r.json();
   if (!r.ok || j.error) throw new Error(j.error || `Jupiter ${r.status}`);
   checkQuote(j, outputMint, amount);
   const outUnits = Number(j.outAmount) / 10 ** decimals;
-  const execPrice = usd / outUnits;
+  // Route price without RiskPilot's fee: the CoinGecko check judges the route, the fee is shown apart.
+  const execPrice = usd / (outBeforeFee(j) / 10 ** decimals);
   return {
     raw: j,
     inUsd: usd,
@@ -151,7 +152,7 @@ export async function executeSwap(p: Provider, owner: string, q: Quote, outputMi
   const r = await fetch(`${JUP}/swap`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ quoteResponse: q.raw, userPublicKey: owner, dynamicComputeUnitLimit: true, dynamicSlippage: false, prioritizationFeeLamports: "auto" }),
+    body: JSON.stringify({ quoteResponse: q.raw, userPublicKey: owner, dynamicComputeUnitLimit: true, dynamicSlippage: false, prioritizationFeeLamports: "auto", ...feeSwapFields() }),
   });
   const j = await r.json();
   if (!r.ok || !j.swapTransaction) throw new Error(j.error || "Jupiter could not build the swap");
