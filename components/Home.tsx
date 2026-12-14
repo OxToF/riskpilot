@@ -6,7 +6,10 @@ import { useEffect, useMemo, useState } from "react";
 import { band } from "@/lib/indicators.ts";
 import type { MarketData } from "@/lib/types.ts";
 import { NewsFeed } from "./Market";
-import { Attribution, Chg, compact, usd, useApi, safeHref } from "./ui";
+import { Attribution, Chg, Gauge, compact, usd, useApi, safeHref } from "./ui";
+import { useAssets } from "./useAssets";
+
+const tone = (score: number) => { const t = band(score).tone; return t === "ok" ? "good" : t; };
 
 type Row = { id: string; symbol: string; name: string; image: string | null; price: number; change24h: number | null; marketCap?: number; volume24h?: number };
 type Trend = Row & { coingeckoId: string | null; liquidityUsd: number; ageDays: number | null };
@@ -16,14 +19,23 @@ type Fg = { fearGreed: null | { value: number; label: string } };
 const fgEmoji = (v: number) => (v < 25 ? "😱" : v < 45 ? "😟" : v < 55 ? "😐" : v < 75 ? "😏" : "🤑");
 const priceFmt = (p: number) => (p > 0 && p < 0.01 ? "$" + p.toPrecision(3) : usd(p, p < 1 ? 4 : 2));
 
-export function Home({ m, stocks, buyable, onDca }: { m: MarketData; stocks: any; buyable: Set<string>; onDca: (id?: string) => void }) {
-  const sol = m.assets.find((a) => a.id === "solana")!;
+export function Home({ m, stocks, buyable, onDca, onOpen, onSearch, planIds, onMarkets }: { m: MarketData; stocks: any; buyable: Set<string>; onDca: (id?: string) => void; onOpen: (id: string) => void; onSearch: () => void; planIds: string[]; onMarkets: () => void }) {
   const h = useApi<SolanaHome>("/api/solana", 300_000);
   const s = useApi<Fg>("/api/sentiment", 600_000);
   const fg = s.data?.fearGreed;
-  const b = band(sol.risk.score);
-  const mood = sol.risk.score < 35 ? { e: "🟢", t: "SOL is on sale" } : sol.risk.score < 60 ? { e: "🟡", t: "SOL is fairly priced" } : { e: "🔥", t: "SOL is running hot" };
-  const spark = useMemo(() => [...sol.series.p.slice(-30), sol.price], [sol]);
+  const g = m.global;
+  // Market-wide entry score: the average of the three largest coins, same number as in Markets.
+  const mScore = m.assets.reduce((a, x) => a + x.risk.score, 0) / m.assets.length;
+  const mb = band(mScore);
+  const mood = mScore < 35 ? { e: "🟢", t: "The market is on sale" } : mScore < 60 ? { e: "🟡", t: "The market is fairly priced" } : { e: "🔥", t: "The market is running hot" };
+  const others = planIds.filter((id) => !m.assets.some((a) => a.id === id));
+  const extra = useAssets(others);
+  const mine = planIds.map((id) => {
+    const a = m.assets.find((x) => x.id === id);
+    if (a) return { id, symbol: a.symbol, name: a.name, image: a.image, price: a.price, change24h: a.change24h, score: a.risk.score };
+    const d = extra.data[id];
+    return d ? { id, symbol: d.symbol, name: d.name, image: d.image, price: d.price, change24h: d.change24h, score: d.risk?.score ?? null } : { id, symbol: id, name: "", image: null, price: null, change24h: null, score: null, loading: !extra.errors[id] };
+  });
   const stockMovers = useMemo(() => {
     const rows = ((stocks?.rows || []) as any[]).filter((r) => r.change24h != null && r.mint);
     return [...rows].sort((a, b) => Math.abs(b.change24h) - Math.abs(a.change24h)).slice(0, 6);
@@ -34,20 +46,43 @@ export function Home({ m, stocks, buyable, onDca }: { m: MarketData; stocks: any
     <>
       <div className="hero">
         <div>
-          <div className="gm">gm ☀️ Solana today</div>
+          <div className="gm">gm ☀️ The market today</div>
           <div className="row" style={{ alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-            <span className="price-big">{usd(sol.price, 2)}</span>
-            <span>24h <Chg v={sol.change24h} /></span>
-            <span>7d <Chg v={sol.change7d} /></span>
+            <span className="price-big">{compact(g?.marketCap)}</span>
+            <span>24h <Chg v={g?.mcapChange24h} /></span>
+            <span className="muted small">all crypto</span>
           </div>
-          <Spark p={spark} />
-          <p className="mood">{mood.e} <b>{mood.t}</b> <span className="muted">· RiskPilot score {sol.risk.score.toFixed(0)}/100, {b.label.toLowerCase()}</span></p>
-          <div className="row">
-            <button className="primary big" onClick={() => onDca("solana")}>Start a DCA on SOL →</button>
-            {fg && <span className="fg" title="Crypto Fear & Greed index (alternative.me)">{fgEmoji(fg.value)} Fear &amp; Greed <b>{fg.value}</b> · {fg.label}</span>}
+          <p className="mood">{mood.e} <b>{mood.t}</b> <span className="muted">· entry score {mScore.toFixed(0)}/100, {mb.label.toLowerCase()}</span></p>
+          <div className="mkt-tiles">
+            <div><div className="k">Entry score</div><div className="v">{mScore.toFixed(0)} <span className={`chip ${tone(mScore)}`}>{mb.label}</span></div><Gauge score={mScore} /></div>
+            <div><div className="k">Fear &amp; Greed</div><div className="v">{fg ? <>{fgEmoji(fg.value)} {fg.value}</> : "–"}</div>{fg && <div className="small muted">{fg.label}</div>}</div>
+            <div><div className="k">Bitcoin dominance</div><div className="v">{g ? g.btcDominance.toFixed(1) + "%" : "–"}</div></div>
+            <div><div className="k">Stablecoins waiting</div><div className="v">{g ? g.stableShare.toFixed(1) + "%" : "–"}</div></div>
+          </div>
+          <div className="row" style={{ marginTop: 14 }}>
+            <button className="primary big" onClick={() => onDca()}>Plan my DCA →</button>
+            <button className="big" onClick={onMarkets}>Compare assets</button>
           </div>
         </div>
         <Vibe />
+      </div>
+
+      <div className="explore">
+        <button className="search-big" onClick={onSearch}>🔍 <span>Search any crypto or stock: Bitcoin, JUP, Tesla, Nvidia…</span></button>
+        <div className="row between" style={{ margin: "14px 0 0" }}>
+          <h2 className="feed-h">Your DCA assets</h2>
+          <button className="link small" onClick={() => onDca()}>Edit my plan ›</button>
+        </div>
+        <div className="mine-cards">
+          {mine.map((a: any) => (
+            <button key={a.id} className="core-card" onClick={() => onOpen(a.id)}>
+              <span className="coin">{safeHref(a.image) ? <img src={a.image} alt="" referrerPolicy="no-referrer" /> : <i />}<b>{a.symbol}</b><span className="muted small name">{a.name}</span></span>
+              <span className="num">{a.price != null ? usd(a.price, a.price < 10 ? 2 : 0) : "…"} <Chg v={a.change24h} /></span>
+              {a.score != null ? <span className={`chip ${tone(a.score)}`} title="RiskPilot entry score: 0 = cheap, 100 = overheated">{a.score.toFixed(0)} · {band(a.score).label}</span> : <span className="chip neutral">{a.loading ? "scoring…" : "–"}</span>}
+            </button>
+          ))}
+        </div>
+        <div className="hint">Tap any asset, here or in the lists below, to see whether it is a good time to buy, how much it swings and what it is.</div>
       </div>
 
       <div className="grid g2" style={{ marginTop: 16 }}>
@@ -58,7 +93,7 @@ export function Home({ m, stocks, buyable, onDca }: { m: MarketData; stocks: any
             <ul className="feed">
               {h.data.trending.map((t) => (
                 <li key={t.symbol + t.name}>
-                  <Coin r={t} />
+                  <Coin r={t} onOpen={t.coingeckoId ? () => onOpen(t.coingeckoId!) : undefined} />
                   <span className="num">{priceFmt(t.price)}</span>
                   <Chg v={t.change24h} />
                   <span className="muted small">vol {compact(t.volume24h)}</span>
@@ -80,7 +115,7 @@ export function Home({ m, stocks, buyable, onDca }: { m: MarketData; stocks: any
             <ul className="feed">
               {h.data.memes.slice(0, 8).map((r) => (
                 <li key={r.id}>
-                  <Coin r={r} />
+                  <Coin r={r} onOpen={() => onOpen(r.id)} />
                   <span className="num">{priceFmt(r.price)}</span>
                   <Chg v={r.change24h} />
                   <span className="muted small">mcap {compact(r.marketCap)}</span>
@@ -99,7 +134,7 @@ export function Home({ m, stocks, buyable, onDca }: { m: MarketData; stocks: any
               {(["up", "down"] as const).map((k) => (
                 <ul key={k} className="feed">
                   {h.data!.movers[k].map((r) => (
-                    <li key={r.id}><Coin r={r} /><Chg v={r.change24h} /><Dca id={r.id} /></li>
+                    <li key={r.id}><Coin r={r} onOpen={() => onOpen(r.id)} /><Chg v={r.change24h} /><Dca id={r.id} /></li>
                   ))}
                   {!h.data!.movers[k].length && <li className="muted small">{k === "up" ? "No gainer today." : "No loser today."}</li>}
                 </ul>
@@ -114,7 +149,7 @@ export function Home({ m, stocks, buyable, onDca }: { m: MarketData; stocks: any
           {!stocks ? <p className="muted">Loading…</p> : (
             <ul className="feed">
               {stockMovers.map((r: any) => (
-                <li key={r.id}><Coin r={r} /><span className="num">{usd(r.price, 2)}</span><Chg v={r.change24h} /><span className="muted small" /><Dca id={r.id} /></li>
+                <li key={r.id}><Coin r={r} onOpen={() => onOpen(r.id)} /><span className="num">{usd(r.price, 2)}</span><Chg v={r.change24h} /><span className="muted small" /><Dca id={r.id} /></li>
               ))}
             </ul>
           )}
@@ -132,27 +167,16 @@ export function Home({ m, stocks, buyable, onDca }: { m: MarketData; stocks: any
   );
 }
 
-function Coin({ r }: { r: { symbol: string; name: string; image?: string | null } }) {
+function Coin({ r, onOpen }: { r: { symbol: string; name: string; image?: string | null }; onOpen?: () => void }) {
   const img = safeHref(r.image);
-  return (
-    <span className="coin">
+  const inner = (
+    <>
       {img ? <img src={img} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <i />}
       <b>{r.symbol}</b>
       <span className="muted small name">{r.name}</span>
-    </span>
+    </>
   );
-}
-
-function Spark({ p }: { p: number[] }) {
-  if (p.length < 2) return null;
-  const min = Math.min(...p), max = Math.max(...p);
-  const pts = p.map((v, i) => `${(i / (p.length - 1)) * 300},${48 - ((v - min) / (max - min || 1)) * 44}`).join(" ");
-  const up = p[p.length - 1] >= p[0];
-  return (
-    <svg className="spark" viewBox="0 0 300 50" preserveAspectRatio="none" aria-label="SOL price, last 30 days">
-      <polyline points={pts} fill="none" stroke={up ? "var(--good)" : "var(--bad)"} strokeWidth="2" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
+  return onOpen ? <button className="coin linkish" onClick={onOpen} title={`Open ${r.name}`}>{inner}</button> : <span className="coin">{inner}</span>;
 }
 
 /** Daily community poll, one vote per device per day. */
@@ -183,7 +207,7 @@ function Vibe() {
   return (
     <div className="vibe">
       <div className="k">Community vibe check</div>
-      <div className="q">Bullish or bearish on SOL today?</div>
+      <div className="q">Bullish or bearish on crypto today?</div>
       {!mine ? (
         <div className="row">
           <button className="vote bull" onClick={() => vote("bull")}>🐂 Bullish</button>

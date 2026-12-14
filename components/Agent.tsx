@@ -4,6 +4,7 @@ import { DEFAULT_GUARDS, PROFILES, decide, type AssetView, type Plan, type Profi
 import { riskScore, band } from "@/lib/indicators.ts";
 import { executeSwap, quote, type Provider, type Quote } from "@/lib/solana-client.ts";
 import { Attribution, Chg, compact, num, pct, usd } from "./ui";
+import { planRisk } from "@/lib/planrisk.ts";
 
 export type AgentAsset = { id: string; symbol: string; target: number; mint: string; decimals: number };
 export type AgentConfig = { budget: number; everyDays: number; profile: Profile; holdings: AgentAsset[]; mode: "paper" | "live"; maxDeviation: number; autopilot: boolean; rebalance: boolean };
@@ -51,7 +52,7 @@ function useStored<T>(key: string, init: T): [T, (v: T | ((p: T) => T)) => void]
   return [v, setV];
 }
 
-export function Agent({ market, stocks, cryptos, wallet, onConfig, pendingAdd, onAdded }: { market: any; stocks: any; cryptos?: any; pendingAdd?: string | null; onAdded?: () => void; wallet: { provider: Provider | null; owner: string | null; connect?: () => void }; onConfig?: (c: AgentConfig) => void }) {
+export function Agent({ market, stocks, cryptos, wallet, onConfig, pendingAdd, onAdded, onOpenAsset }: { market: any; stocks: any; cryptos?: any; pendingAdd?: string | null; onAdded?: () => void; wallet: { provider: Provider | null; owner: string | null; connect?: () => void }; onConfig?: (c: AgentConfig) => void; onOpenAsset?: (id: string) => void }) {
   const [cfg, setCfg] = useStored<AgentConfig>("rp.agent.cfg", DEFAULT_CONFIG);
   useEffect(() => onConfig?.(cfg), [cfg, onConfig]);
   const [st, setSt] = useStored<State>("rp.agent.state", EMPTY);
@@ -109,6 +110,17 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig, pendingAdd, o
     const score = s && s.length > 30 ? riskScore([...s, price], s.length).score : NaN;
     return { id: h.id, symbol: h.symbol, price, score, change24h: row?.change24h ?? null, liquidityUsd: row?.liquidityUsd ?? null };
   }), [cfg.holdings, market, stockRows, cryptoRows, extraSeries]);
+
+  // Risk of the whole mix, from the same daily history the scores use.
+  const risk = useMemo(() => planRisk(cfg.holdings.map((h) => {
+    const core = market.assets.find((a: any) => a.id === h.id);
+    const v = views.find((x) => x.id === h.id);
+    const hist: number[] | undefined = core ? core.series.p : extraSeries[h.id];
+    return { id: h.id, symbol: h.symbol, weight: h.target, prices: hist ? [...hist, v?.price ?? hist[hist.length - 1]] : [], score: v && Number.isFinite(v.score) ? v.score : null };
+  })), [cfg.holdings, market, views, extraSeries]);
+  const loadingRisk = cfg.holdings.some((h) => !market.assets.find((a: any) => a.id === h.id) && !extraSeries[h.id]);
+  const imageOf = (id: string) => [...catalog.crypto, ...catalog.stock].find((r: any) => r.id === id)?.image as string | undefined;
+  const nameOf = (id: string) => [...catalog.crypto, ...catalog.stock].find((r: any) => r.id === id)?.name as string | undefined;
 
   const ready = views.every((v) => Number.isFinite(v.score) && Number.isFinite(v.price));
   const preview = ready ? decide(views, cfg.holdings, cfg.budget, st.reserve, cfg.profile, DEFAULT_GUARDS, cfg.rebalance ? held : null) : null;
@@ -317,16 +329,25 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig, pendingAdd, o
           </div>
           <div className="field">
             <label>What to buy</label>
-            <div className="split">
-              {cfg.holdings.map((h, i) => (
-                <span key={h.id} className="split-item">
-                  <b>{h.symbol}</b>
-                  <input type="number" step={5} min={0} max={100} value={Math.round(h.target * 100)} onChange={(e) => setH(i, { target: Math.max(0, +e.target.value) / 100 })} />%
-                  {cfg.holdings.length > 1 && <button className="link" title={`Remove ${h.symbol}`} onClick={() => removeAsset(i)}>✕</button>}
-                </span>
-              ))}
-              {cfg.holdings.length < 8 && <button className={`ghost small add-asset ${picking ? "on" : ""}`} onClick={() => setPicking(!picking)}>{picking ? "Done" : "+ Add an asset"}</button>}
+            <div className="plan-list">
+              {cfg.holdings.map((h, i) => {
+                const v = views.find((x) => x.id === h.id);
+                const sc = v && Number.isFinite(v.score) ? v.score : null;
+                const b = sc != null ? band(sc) : null;
+                const img = imageOf(h.id);
+                return (
+                  <div key={h.id} className="plan-row">
+                    <button className="coin linkish" onClick={() => onOpenAsset?.(h.id)} title={`Open ${h.symbol}: chart, risk, facts`}>
+                      {img ? <img src={img} alt="" referrerPolicy="no-referrer" /> : <i />}<b>{h.symbol}</b><span className="muted small name">{nameOf(h.id) || ""} ›</span>
+                    </button>
+                    {b ? <span className={`chip ${b.tone === "ok" ? "good" : b.tone}`} title="Entry score: 0 = cheap, 100 = overheated">{sc!.toFixed(0)} · {b.label}</span> : <span className="chip neutral">scoring…</span>}
+                    <span className="w"><input type="number" step={5} min={0} max={100} value={Math.round(h.target * 100)} onChange={(e) => setH(i, { target: Math.max(0, +e.target.value) / 100 })} aria-label={`${h.symbol} share`} /> %</span>
+                    {cfg.holdings.length > 1 ? <button className="link" title={`Remove ${h.symbol}`} onClick={() => removeAsset(i)}>✕</button> : <span />}
+                  </div>
+                );
+              })}
             </div>
+            {cfg.holdings.length < 8 && <button className={`ghost small add-asset ${picking ? "on" : ""}`} style={{ marginTop: 8 }} onClick={() => setPicking(!picking)}>{picking ? "Done" : "+ Add an asset"}</button>}
             {flash && <div className="hint up">{flash}</div>}
             {Math.abs(totalTarget - 1) > 0.001 && <div className="hint warn">The split adds up to {(totalTarget * 100).toFixed(0)}%, so the base buy is {usd(cfg.budget * totalTarget)}. <button className="link" onClick={() => setCfg((c) => ({ ...c, holdings: evenSplit(c.holdings) }))}>Split evenly</button></div>}
             {picking && (
@@ -347,12 +368,37 @@ export function Agent({ market, stocks, cryptos, wallet, onConfig, pendingAdd, o
                       <span className="name">{r.name}</span>
                       <span className="num">{usd(r.price, r.price < 1 ? 4 : 2)}</span>
                       <Chg v={r.change24h} />
+                      {(() => { const sc = market.assets.find((a: any) => a.id === r.id)?.risk.score ?? (extraSeries[r.id] ? riskScore([...extraSeries[r.id], r.price], extraSeries[r.id].length).score : null); return sc != null ? <span className={`chip ${band(sc).tone === "ok" ? "good" : band(sc).tone}`}>{sc.toFixed(0)}</span> : <span />; })()}
                     </button>
                   ))}
                 </div>
-                <div className="hint">Bought with USDC on Solana through Jupiter. {kind === "stock" ? "Stocks and ETFs are xStocks: tokens that track the share price, tradable 24/7." : "Bitcoin and Ether are bought as cbBTC and Wormhole ETH. Only tokens with enough on-chain liquidity are listed."} Up to 8 assets.</div>
+                <div className="hint">Bought with USDC on Solana through Jupiter. {kind === "stock" ? "Stocks and ETFs are xStocks: tokens that track the share price, tradable 24/7." : "Bitcoin and Ether are bought as cbBTC and Wormhole ETH. Only tokens with enough on-chain liquidity are listed."} Up to 8 assets. Once added, each one shows its risk score in your plan; tap its name for the full page.</div>
               </div>
             )}
+          </div>
+          <div className="plan-risk">
+            <div className="row between">
+              <b>Risk of your plan</b>
+              {risk ? <span className={`pill ${risk.level.tone}`}>{risk.level.label} swings</span> : <span className="muted small">{loadingRisk ? "Loading history…" : "–"}</span>}
+            </div>
+            {risk && (
+              <>
+                <div className="grid g2">
+                  <div className="stat"><div className="k">Entry score</div><div className="v">{risk.score != null ? <>{risk.score.toFixed(0)} <span className={`chip ${band(risk.score).tone === "ok" ? "good" : band(risk.score).tone}`}>{band(risk.score).label}</span></> : "–"}</div></div>
+                  <div className="stat"><div className="k">A bad day (1 in 20)</div><div className="v down">{pct(-(risk.var95 ?? 0))}</div></div>
+                  <div className="stat"><div className="k">Worst fall, {risk.days >= 360 ? "1 year" : `${risk.days} days`}</div><div className="v down">{pct(-risk.maxDD, 0)}</div></div>
+                  <div className="stat"><div className="k">Volatility / year</div><div className="v">{(risk.vol * 100).toFixed(0)}%</div></div>
+                </div>
+                <ul>
+                  <li>{risk.level.text} With {usd(cfg.budget * 10, 0)} in this mix, a bad day would cost about {usd(cfg.budget * 10 * (risk.var95 ?? 0), 0)}.</li>
+                  {cfg.holdings.length > 1 && <li>Most of the swings come from <b>{risk.wildest.symbol}</b> ({(risk.wildest.vol * 100).toFixed(0)}% a year){risk.legs.length > 1 ? `; the calmest is ${risk.legs.reduce((a, b) => (b.vol < a.vol ? b : a)).symbol}` : ""}.</li>}
+                  {risk.top.w >= 0.7 && cfg.holdings.length > 1 && <li className="warn-t">{risk.top.symbol} is {(risk.top.w * 100).toFixed(0)}% of the plan: the plan moves almost like {risk.top.symbol} alone.</li>}
+                  {risk.score != null && risk.score >= 60 && <li className="warn-t">The mix is expensive right now: the agent buys less and keeps the rest in your cushion.</li>}
+                  {risk.score != null && risk.score < 45 && <li>The mix is discounted right now: the agent buys more, from your cushion if you set one.</li>}
+                </ul>
+              </>
+            )}
+            <div className="hint">Measured on the last year of daily prices from CoinGecko. Past swings, not a forecast. Tap an asset for its full page.</div>
           </div>
           <div className="field">
             <label>Cushion for dips</label>
