@@ -8,7 +8,12 @@ import { checkQuote, checkSwapTx, feeSwapFields, outBeforeFee, quoteQuery } from
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const JUP = process.env.NEXT_PUBLIC_JUPITER_API || "https://lite-api.jup.ag/swap/v1";
-const RPC = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
+// The public mainnet RPC refuses browser origins (403), so by default the
+// browser goes through our own /api/rpc relay (app/api/rpc/route.ts).
+// A NEXT_PUBLIC_ override pointing at that same public endpoint is ignored.
+const PUBLIC_RPC = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "";
+const rpcUrl = () =>
+  PUBLIC_RPC && !/api\.mainnet-beta\.solana\.com/.test(PUBLIC_RPC) ? PUBLIC_RPC : `${window.location.origin}/api/rpc`;
 
 export type Provider = {
   name: string;
@@ -141,6 +146,22 @@ export async function quote(outputMint: string, decimals: number, usd: number, r
   };
 }
 
+/**
+ * Poll until the signature is confirmed or its blockhash expires. Plain HTTP
+ * only: confirmTransaction() also opens a websocket, which the relay cannot carry.
+ */
+async function waitConfirmed(conn: Connection, signature: string, lastValidBlockHeight?: number) {
+  for (let i = 0; i < 90; i++) {
+    const st = (await conn.getSignatureStatuses([signature])).value[0];
+    if (st?.err) throw new Error(`Transaction failed on-chain: ${JSON.stringify(st.err)}`);
+    if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return;
+    if (lastValidBlockHeight && i % 5 === 4 && (await conn.getBlockHeight("confirmed")) > lastValidBlockHeight)
+      throw new Error(`Transaction expired before it landed: ${signature}`);
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  throw new Error(`Not confirmed after 3 minutes: ${signature}`);
+}
+
 export type Execution = { signature: string; inUsd: number; outUnits: number; execPrice: number; deviation: number; feeSol: number };
 
 /**
@@ -160,7 +181,7 @@ export async function executeSwap(p: Provider, owner: string, q: Quote, outputMi
   // Inspect what the wallet is about to sign: our wallet pays, nobody else signs, only swap programs.
   checkQuote(q.raw, outputMint, Math.floor(q.inUsd * 1e6));
   checkSwapTx(tx, owner);
-  const conn = new Connection(RPC, "confirmed");
+  const conn = new Connection(rpcUrl(), "confirmed");
   let signature: string;
   if (p.signAndSendTransaction) {
     signature = (await p.signAndSendTransaction(tx)).signature;
@@ -169,11 +190,7 @@ export async function executeSwap(p: Provider, owner: string, q: Quote, outputMi
     const signed = await p.signTransaction(tx);
     signature = await conn.sendRawTransaction(signed.serialize(), { skipPreflight: false, maxRetries: 3 });
   }
-  const conf = await conn.confirmTransaction(
-    { signature, blockhash: tx.message.recentBlockhash, lastValidBlockHeight: j.lastValidBlockHeight },
-    "confirmed",
-  );
-  if (conf.value.err) throw new Error(`Transaction failed on-chain: ${JSON.stringify(conf.value.err)}`);
+  await waitConfirmed(conn, signature, j.lastValidBlockHeight);
   const t = await conn.getTransaction(signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
   if (!t?.meta) throw new Error(`Confirmed but not readable yet: ${signature}`);
   const keys = t.transaction.message.getAccountKeys({ accountKeysFromLookups: t.meta.loadedAddresses }).staticAccountKeys.map((k) => k.toBase58());
