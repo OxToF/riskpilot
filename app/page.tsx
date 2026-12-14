@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Market } from "@/components/Market";
 import { Home as SolanaHome } from "@/components/Home";
 import { Agent, DEFAULT_CONFIG, type AgentConfig } from "@/components/Agent";
@@ -9,6 +9,9 @@ import { Attribution, ErrorBox, Skel, useApi } from "@/components/ui";
 import { type Provider } from "@/lib/solana-client.ts";
 import { WalletModal, eagerConnect } from "@/components/WalletModal";
 import { registerMobileWallet } from "@/lib/solana-client.ts";
+import { AssetSheet } from "@/components/AssetSheet";
+import { SearchPalette, type CatalogItem } from "@/components/Search";
+import { DEFAULT_GUARDS } from "@/lib/agent.ts";
 import type { CryptosData, MarketData, StocksData, TreasuryData } from "@/lib/types.ts";
 
 const TABS = ["Home", "DCA", "Markets", "Stocks", "Institutions", "Wallet"] as const;
@@ -28,16 +31,38 @@ export default function Home() {
   const [owner, setOwner] = useState<string | null>(null);
   const [cfg, setCfg] = useState<AgentConfig>(DEFAULT_CONFIG);
   const [picker, setPicker] = useState(false);
+  const [asset, setAsset] = useState<string | null>(null);
+  const [search, setSearch] = useState(false);
+  // Every asset the app can show a page for: BTC/ETH/SOL, the DCA cryptos, the xStocks.
+  const catalog: CatalogItem[] = useMemo(() => [
+    ...(market.data?.assets || []).map((a: any) => ({ id: a.id, symbol: a.symbol, name: a.name, image: a.image, price: a.price, change24h: a.change24h, kind: "crypto" as const, score: a.risk.score, buyable: true })),
+    ...((cryptos.data?.rows || []) as any[]).map((r) => ({ ...r, kind: "crypto" as const, buyable: true })),
+    ...((stocks.data?.rows || []) as any[]).map((r) => ({ ...r, kind: "stock" as const, buyable: !!r.mint && r.decimals != null && (r.liquidityUsd ?? 0) >= DEFAULT_GUARDS.minLiquidityUsd })),
+  ], [market.data, cryptos.data, stocks.data]);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  // Asset pages live in the URL (#asset/<id>) so they can be shared and the back button closes them.
+  const openAsset = useCallback((id: string) => {
+    setAsset(id);
+    history.pushState({ asset: id }, "", `#asset/${id}`);
+  }, []);
+  const closeAsset = useCallback(() => {
+    if (history.state?.asset) history.back();
+    else { setAsset(null); history.replaceState(null, "", `#${tabRef.current}`); }
+  }, []);
   // Everything the DCA can buy, so the home feed only offers "+ DCA" where a buy is possible.
   const buyable = new Set<string>([...(market.data?.assets || []).map((a: any) => a.id), ...((cryptos.data?.rows || []) as any[]).map((r) => r.id), ...((stocks.data?.rows || []) as any[]).filter((r) => r.mint && r.decimals != null && (r.liquidityUsd ?? 0) >= 250_000).map((r) => r.id)]);
   const go = (t: Tab) => {
+    setAsset(null);
     setTab(t);
     history.replaceState(null, "", `#${t}`);
   };
 
   useEffect(() => {
     const read = () => {
-      const h = location.hash.slice(1);
+      const h = decodeURIComponent(location.hash.slice(1));
+      if (h.startsWith("asset/")) return setAsset(h.slice(6) || null);
+      setAsset(null);
       if (TABS.includes(h as Tab)) setTab(h as Tab);
       else if (LEGACY[h]) setTab(LEGACY[h]);
     };
@@ -48,6 +73,14 @@ export default function Home() {
 
   useEffect(() => {
     registerMobileWallet().catch(() => {});
+  }, []);
+
+  // The DCA plan is saved in this browser: read it at once so Home and Markets follow it.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("rp.agent.cfg");
+      if (saved) setCfg((c) => ({ ...c, ...JSON.parse(saved) }));
+    } catch {}
   }, []);
 
   useEffect(() => {
@@ -66,6 +99,7 @@ export default function Home() {
             {TABS.map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => go(t)}>{t}</button>)}
           </nav>
           <div className="spacer" />
+          <button className="search-btn" onClick={() => setSearch(true)} aria-label="Search an asset">🔍<span> Search</span></button>
           {market.data && (snapshot ? <span className="pill warn" title="Recorded CoinGecko data, no API key configured">Demo data</span> : <span className="live" title={`CoinGecko API, ${market.data.plan} plan`}><i />Live data</span>)}
           {owner ? (
             <button onClick={async () => { await provider?.disconnect?.(); setOwner(null); setProvider(null); }} title="Disconnect">
@@ -76,6 +110,12 @@ export default function Home() {
           )}
         </div>
       </header>
+      {search && <SearchPalette items={catalog} onOpen={openAsset} onClose={() => setSearch(false)} />}
+      {asset && (
+        <AssetSheet id={asset} inPlan={cfg.holdings.some((h) => h.id === asset)} onClose={closeAsset}
+          onAdd={(id) => { setPendingAdd(id); go("DCA"); window.scrollTo(0, 0); }}
+          onOpenDca={() => { go("DCA"); window.scrollTo(0, 0); }} />
+      )}
       {picker && <WalletModal onClose={closePicker} onConnected={(p, o) => { setProvider(p); setOwner(o); setPicker(false); }} />}
       <main className="wrap">
         {snapshot && (
@@ -84,11 +124,11 @@ export default function Home() {
           </div>
         )}
         {market.error && !market.data && <div style={{ marginTop: 20 }}><ErrorBox error={market.error} retry={market.reload} /></div>}
-        {tab === "Home" && (market.data ? <SolanaHome m={market.data} stocks={stocks.data} buyable={buyable} onDca={(id) => { if (id) setPendingAdd(id); go("DCA"); window.scrollTo(0, 0); }} /> : !market.error && <Loading />)}
-        {tab === "Markets" && (market.data ? <Market m={market.data} onOpenDca={() => go("DCA")} /> : !market.error && <Loading />)}
+        {tab === "Home" && (market.data ? <SolanaHome m={market.data} stocks={stocks.data} buyable={buyable} onOpen={openAsset} onSearch={() => setSearch(true)} planIds={cfg.holdings.map((h) => h.id)} onMarkets={() => { go("Markets"); window.scrollTo(0, 0); }} onDca={(id) => { if (id) setPendingAdd(id); go("DCA"); window.scrollTo(0, 0); }} /> : !market.error && <Loading />)}
+        {tab === "Markets" && (market.data ? <Market m={market.data} onOpenDca={() => go("DCA")} onOpen={openAsset} planIds={cfg.holdings.map((h) => h.id)} catalog={catalog} /> : !market.error && <Loading />)}
         {tab === "DCA" && (market.data ? (
           <>
-            <Agent market={market.data} stocks={stocks.data} cryptos={cryptos.data} pendingAdd={pendingAdd} onAdded={() => setPendingAdd(null)} wallet={{ provider, owner, connect: () => setPicker(true) }} onConfig={setCfg} />
+            <Agent market={market.data} stocks={stocks.data} cryptos={cryptos.data} pendingAdd={pendingAdd} onAdded={() => setPendingAdd(null)} wallet={{ provider, owner, connect: () => setPicker(true) }} onConfig={setCfg} onOpenAsset={openAsset} />
             <Backtest market={market.data} cfg={cfg} />
           </>
         ) : !market.error && <Loading />)}

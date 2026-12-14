@@ -3,6 +3,8 @@ import { useMemo, useState } from "react";
 import { band, signals, type Tone } from "@/lib/indicators.ts";
 import type { MarketAsset, MarketData } from "@/lib/types.ts";
 import { Attribution, Chart, Chg, Gauge, compact, pct, usd, useApi, safeHref } from "./ui";
+import { Compare } from "./Compare";
+import type { CatalogItem } from "./Search";
 
 type Sentiment = {
   fearGreed: null | { value: number; label: string; yesterday: number | null; weekAgo: number | null; monthAgo: number | null; history: { t: number; v: number }[] };
@@ -13,7 +15,7 @@ type News = { sources: string[]; items: { title: string; link: string; source: s
 const fgTone = (v: number): Tone => (v < 25 ? "good" : v < 45 ? "neutral" : v < 75 ? "warn" : "bad");
 
 /** The market at a glance: mood, one card per asset with plain-language signals, then the news. */
-export function Market({ m, onOpenDca }: { m: MarketData; onOpenDca: () => void }) {
+export function Market({ m, onOpenDca, onOpen, planIds, catalog }: { m: MarketData; onOpenDca: () => void; onOpen: (id: string) => void; planIds: string[]; catalog: CatalogItem[] }) {
   const sent = useApi<Sentiment>("/api/sentiment", 600_000);
   const avg = m.assets.reduce((a, x) => a + x.risk.score, 0) / m.assets.length;
   const b = band(avg);
@@ -23,8 +25,8 @@ export function Market({ m, onOpenDca }: { m: MarketData; onOpenDca: () => void 
   return (
     <>
       <div className="page-head">
-        <h1>Markets in depth</h1>
-        <p>For the data-minded: trend, momentum, sentiment, leverage, options and ETF flows for Bitcoin, Ether and Solana.</p>
+        <h1>Markets</h1>
+        <p>The whole market at a glance, then any assets side by side: performance, entry score and swings.</p>
       </div>
 
       <div className="grid g4 tiles">
@@ -68,13 +70,19 @@ export function Market({ m, onOpenDca }: { m: MarketData; onOpenDca: () => void 
         </div>
       </div>
 
+      <Compare planIds={planIds} catalog={catalog} onOpen={onOpen} />
+
       <div className="cta row between">
-        <span>The DCA agent turns these scores into this week&apos;s buy: more when cheap, less when stretched.</span>
+        <span>The DCA agent turns these scores into each buy: more when cheap, less when stretched.</span>
         <button className="primary" onClick={onOpenDca}>Plan my DCA →</button>
       </div>
 
-      <div className="grid g3" style={{ marginTop: 16 }}>
-        {m.assets.map((a) => <AssetCard key={a.id} a={a} opt={sent.data?.options?.[a.symbol] ?? null} />)}
+      <div className="section-title" style={{ marginTop: 26 }}>
+        <h2 style={{ margin: 0 }}>Leverage and options</h2>
+        <p className="small">Perpetual futures, funding and options exist for the largest coins only: Bitcoin, Ether and Solana.</p>
+      </div>
+      <div className="grid g3" style={{ marginTop: 12 }}>
+        {m.assets.map((a) => <AssetCard key={a.id} a={a} opt={sent.data?.options?.[a.symbol] ?? null} onOpen={onOpen} />)}
       </div>
       <div className="row between small muted" style={{ marginTop: 10 }}>
         <span>Sentiment: <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noreferrer">alternative.me</a> · Options and implied volatility: <a href="https://www.deribit.com" target="_blank" rel="noreferrer">Deribit</a></span>
@@ -97,7 +105,7 @@ function Signal({ label, value, verdict, tone, hint }: { label: string; value: R
   );
 }
 
-function AssetCard({ a, opt }: { a: MarketAsset; opt: Sentiment["options"][string] }) {
+function AssetCard({ a, opt, onOpen }: { a: MarketAsset; opt: Sentiment["options"][string]; onOpen?: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const N = 180;
   const s = useMemo(() => signals([...a.series.p, a.price], [...a.series.v, a.volume24h]), [a]);
@@ -115,10 +123,10 @@ function AssetCard({ a, opt }: { a: MarketAsset; opt: Sentiment["options"][strin
   return (
     <div className="card asset">
       <div className="row between">
-        <div className="asset-head">
+        <button className="asset-head linkish" onClick={() => onOpen?.(a.id)} title={`Open ${a.name}`}>
           {a.image && <img src={a.image} alt="" />}
-          <div><b>{a.name}</b> <span className="muted">{a.symbol}</span></div>
-        </div>
+          <div><b>{a.name}</b> <span className="muted">{a.symbol} ›</span></div>
+        </button>
         <span className={`pill ${b.tone}`} title="RiskPilot entry score: 0 = washed out, 100 = overheated">Score {a.risk.score.toFixed(0)} · {b.label}</span>
       </div>
       <div className="row" style={{ margin: "8px 0 2px", gap: 12, alignItems: "baseline" }}>
