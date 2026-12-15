@@ -45,3 +45,10 @@ test("the route price ignores RiskPilot's fee", () => {
   assert.equal(outBeforeFee({ outAmount: "86106561", platformFee: { amount: "215805", feeBps: 25 } }), 86322366);
   assert.equal(outBeforeFee({ outAmount: "100" }), 100);
 });
+
+test("the fee is always quoted with Jupiter's V2 instructions (Token-2022 stocks fail without)", async () => {
+  process.env.NEXT_PUBLIC_RISKPILOT_FEE_ACCOUNT = "FeeAccount";
+  const on = await import(`./txcheck.ts?fee=${"on"}`);
+  assert.match(on.quoteQuery("MintA", 1_000_000), /platformFeeBps=25&instructionVersion=V2/);
+  delete process.env.NEXT_PUBLIC_RISKPILOT_FEE_ACCOUNT;
+});
