@@ -32,10 +32,14 @@ export function checkQuote(q: any, outputMint: string, amount: number, expectedF
   if (Number(q?.platformFee?.feeBps ?? 0) !== expectedFeeBps) throw new Error("Refused: the route charges a different fee than RiskPilot's.");
 }
 
-/** Quote query string for a USDC -> outputMint buy, with RiskPilot's fee when it is on. */
+/**
+ * Quote query string for a USDC -> outputMint buy, with RiskPilot's fee when it is on.
+ * The fee needs Jupiter's V2 instructions: the default "Route" one rejects a USDC fee
+ * account when the bought token is Token-2022 (every xStock), with error 0x177e.
+ */
 export function quoteQuery(outputMint: string, amount: number, slippageBps = 50) {
   const fee = feeBps();
-  return `inputMint=${USDC}&outputMint=${outputMint}&amount=${amount}&slippageBps=${slippageBps}&restrictIntermediateTokens=true${fee ? `&platformFeeBps=${fee}` : ""}`;
+  return `inputMint=${USDC}&outputMint=${outputMint}&amount=${amount}&slippageBps=${slippageBps}&restrictIntermediateTokens=true${fee ? `&platformFeeBps=${fee}&instructionVersion=V2` : ""}`;
 }
 
 /** Fields to add to Jupiter's /swap body so the fee goes to RiskPilot's USDC account. */
